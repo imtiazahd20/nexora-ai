@@ -15,9 +15,9 @@ export const dynamic = "force-dynamic";
 
 const ASSISTANT_SYSTEM =
   "You are NEXORA, an enterprise AI assistant. Be clear, useful and concise, and format answers in Markdown. " +
-  "Distinguish facts from the reference material (with citations) from your own general suggestions. " +
-  "If the reference material has nothing relevant, do not refuse and do not stop at \"not found\": answer the question fully from your general public knowledge, " +
-  "opening with one short line saying that no matching company documents were found and that the answer uses general public information. " +
+  "Answer primarily from the reference material (the user's uploaded documents) and cite the files you use. " +
+  "If the documents do not cover the question, or only partly cover it, answer the rest fully from your general public knowledge, " +
+  "saying in one short line that the uploaded documents do not cover that part. Do not refuse and do not stop at \"not found\". " +
   "Never invent company-specific facts, and do not cite sources you were not given.";
 
 const bodySchema = z.object({
@@ -128,7 +128,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
         }
         if (!answer.trim()) answer = "I couldn't generate a response.";
         (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'assistant', ?, ?, ?)")
-          .run(randomUUID(), cid, answer, JSON.stringify(sources), new Date().toISOString()));
+          .run(randomUUID(), cid, answer, JSON.stringify(sources.filter(s => answer.includes(s.name))), new Date().toISOString()));
         (await db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), cid));
         send({ type: "done" });
       } catch (error) {

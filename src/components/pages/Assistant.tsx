@@ -166,7 +166,7 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
                       ? <div className="typing"><i /><i /><i /> Searching your knowledge and thinking</div>
                       : m.role === "assistant" && !m.error ? <Markdown>{m.content}</Markdown> : <div className="message-text">{m.content}</div>}
                     {m.role === "assistant" && m.content && !m.error && !(busy && i === messages.length - 1) && (
-                      <div className="message-foot"><SourceList sources={m.sources} /><CopyButton text={m.content} /></div>
+                      <div className="message-foot"><SourceList sources={m.sources?.filter(s => m.content.includes(s.name))} /><CopyButton text={m.content} /></div>
                     )}
                     {m.error && <button className="text-btn" onClick={() => ctx.openSetupHelp()}>AI connection help</button>}
                   </div>
