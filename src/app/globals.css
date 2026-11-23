@@ -750,3 +750,31 @@ select.form-input { appearance: auto; }
 /* Credit line fixed at the bottom centre of every screen */
 .watermark { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 5; font-size: 11px; line-height: 1.3; color: var(--muted2, #8a8f98); text-align: center; max-width: 92vw; pointer-events: none; user-select: none; opacity: .85; }
 .watermark strong { font-weight: 700; color: var(--muted, #6b7280); }
+
+/* ---- Compact layout: less empty space on desktop screens ---- */
+@media (min-width: 761px) {
+  .sidebar { width: 236px; padding: 14px 12px 14px; }
+  .topbar { height: 54px; padding: 0 22px; }
+  .status-pill { height: 32px; }
+  .page-content { max-width: 1560px; padding: 22px 26px 46px; }
+  .page-stack { gap: 18px; }
+  .page-intro h1, .welcome-row h1, .assistant-heading h1 { font-size: clamp(28px, 3.1vw, 40px); }
+  .page-intro p, .welcome-row p, .assistant-heading p { margin-top: 8px; font-size: 15px; }
+  .page-intro .sticker { margin-bottom: 10px; }
+  .panel { padding: 18px; }
+  .panel-head { margin-bottom: 12px; }
+  .hero-card { padding: 30px 34px; gap: 22px; }
+
+  /* AI assistant: chat fills the screen, history column is slim */
+  .page-content.wide { padding: 16px 20px 34px; }
+  .page-content.wide .assistant-grid { grid-template-columns: 236px minmax(0, 1fr); gap: 16px; }
+  .page-content.wide .assistant-layout { gap: 10px; }
+  .page-content.wide .assistant-heading { padding-top: 6px; }
+  .page-content.wide .assistant-heading h1 { font-size: clamp(26px, 2.6vw, 34px); }
+  .page-content.wide .assistant-heading p { margin-top: 4px; font-size: 14px; }
+  .page-content.wide .assistant-heading .sticker { margin-bottom: 6px; }
+  .page-content.wide .chat-panel { height: calc(100vh - 54px - 128px - 62px); min-height: 440px; }
+  .page-content.wide .message-list { padding: 22px 26px; }
+  .page-content.wide .history-panel { top: 70px; max-height: calc(100vh - 90px); padding: 14px; }
+  .assistant-footnote { font-size: 12px; line-height: 1.35; }
+}
