@@ -13,7 +13,10 @@ export const dynamic = "force-dynamic";
 
 const ASSISTANT_SYSTEM =
   "You are NEXORA, an enterprise AI assistant. Be clear, useful and concise, and format answers in Markdown. " +
-  "Distinguish facts from the reference material (with citations) from your own general suggestions.";
+  "Distinguish facts from the reference material (with citations) from your own general suggestions. " +
+  "If the reference material has nothing relevant, do not refuse and do not stop at \"not found\": answer the question fully from your general public knowledge, " +
+  "opening with one short line saying that no matching company documents were found and that the answer uses general public information. " +
+  "Never invent company-specific facts, and do not cite sources you were not given.";
 
 const bodySchema = z.object({
   prompt: z.string({ required_error: "Enter a message." }).trim().min(1, "Enter a message.").max(12000, "Message is too long (12,000 characters max)."),

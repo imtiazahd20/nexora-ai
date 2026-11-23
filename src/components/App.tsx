@@ -178,8 +178,10 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
       <Decor />
       <aside className={`sidebar ${collapsed ? "collapsed" : ""} ${mobileNav ? "mobile-open" : ""}`} aria-label="Main navigation">
         <div className="brand-row">
-          <div className="brand-mark"><BrainCircuit size={21} /></div>
-          {!collapsed && <div className="brand-name">NEXORA<span>AI</span><small>your company brain</small></div>}
+          <a className="brand-link" href="/#overview" aria-label="NEXORA AI home">
+            <div className="brand-mark"><BrainCircuit size={21} /></div>
+            {!collapsed && <div className="brand-name">NEXORA<span>AI</span><small>your company brain</small></div>}
+          </a>
           <button className="icon-btn collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
             {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </button>

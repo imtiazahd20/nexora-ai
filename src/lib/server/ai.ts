@@ -64,7 +64,7 @@ export function buildMessages(args: {
     ? "Knowledge Hub access is turned off for this agent."
     : args.context.length
       ? args.context.map((c, i) => `[Source ${i + 1}: ${c.documentName}]\n${c.text}`).join("\n\n---\n\n")
-      : "No relevant uploaded company documents were found for this request.";
+      : "No relevant uploaded company documents were found for this request. Answer from general public knowledge and say so.";
   return [
     { role: "system", content: `${args.system}\n\n${SECURITY_RULES}` },
     ...(args.history || []),
