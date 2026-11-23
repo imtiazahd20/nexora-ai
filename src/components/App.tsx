@@ -265,7 +265,7 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           </div>
         </header>
 
-        <div className="page-content">
+        <div className={`page-content ${page === "assistant" ? "wide" : ""}`}>
           {loadError && <div className="alert" role="alert"><span>{loadError}</span><button onClick={refresh}>Retry</button></div>}
           {loaded && !ai.configured && page !== "governance" && page !== "roadmap" && (
             <div className="warning-strip setup-strip">

@@ -158,6 +158,21 @@ export const GET = guarded("chat", async (request: NextRequest, ctx) => {
   ).all(workspaceId, ctx.userId)));
 });
 
+const renameSchema = z.object({ title: z.string({ required_error: "Enter a name." }).trim().min(1, "Enter a name.").max(80, "The name can be 80 characters at most.") });
+
+/** Renames a conversation. The list order (last activity) is left unchanged. */
+export const PATCH = guarded("chat", async (request: NextRequest, ctx) => {
+  const { workspaceId } = ctx;
+  const id = request.nextUrl.searchParams.get("id");
+  if (!id) return jsonError("Conversation id is required.");
+  const parsed = await readJson(request, renameSchema);
+  if (!parsed.ok) return parsed.response;
+  const result = await db.prepare("UPDATE conversations SET title = ? WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)")
+    .run(parsed.data.title, id, workspaceId, ctx.userId);
+  if (!result.changes) return jsonError("Conversation not found.", 404);
+  return NextResponse.json({ success: true, title: parsed.data.title });
+});
+
 export const DELETE = guarded("chat", async (request: NextRequest, ctx) => {
   const { workspaceId } = ctx;
   const id = request.nextUrl.searchParams.get("id");

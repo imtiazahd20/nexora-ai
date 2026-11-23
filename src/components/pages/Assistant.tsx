@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Paperclip, Plus, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
-import { api, formatBytes, prettyDateTime, remove, streamChat } from "@/lib/client/api";
+import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Paperclip, Pencil, Plus, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { api, formatBytes, prettyDateTime, remove, sendJson, streamChat } from "@/lib/client/api";
 import type { ChatMessage, Conversation } from "@/lib/types";
 import { CopyButton, Markdown, SourceList, Sticker } from "@/components/ui";
 import type { AppContext } from "@/components/App";
@@ -21,6 +21,8 @@ const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // keeps the request under Vercel's 4.5
 export default function Assistant({ ctx, active }: { ctx: AppContext; active: boolean }) {
   const [files, setFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [renamingId, setRenamingId] = useState("");
+  const [renameValue, setRenameValue] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -63,6 +65,20 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  function startRename(c: Conversation) { setRenamingId(c.id); setRenameValue(c.title); }
+  async function saveRename() {
+    const id = renamingId, title = renameValue.trim();
+    if (!id) return;
+    setRenamingId("");
+    const current = conversations.find(c => c.id === id);
+    if (!title || title === current?.title) return;
+    try {
+      await sendJson(`/api/chat?id=${encodeURIComponent(id)}`, { title }, "PATCH");
+      setConversations(prev => prev.map(c => (c.id === id ? { ...c, title } : c)));
+      ctx.notify("Conversation renamed.");
+    } catch (e) { ctx.notify(e instanceof Error ? e.message : "Could not rename."); }
+  }
+
   async function deleteConversation(id: string) {
     if (!confirm("Delete this conversation?")) return;
     try {
@@ -102,7 +118,19 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
         <div className="history-list">
           {conversations.length ? conversations.map(c => (
             <div key={c.id} className={`history-item ${c.id === conversationId ? "active" : ""}`}>
-              <button onClick={() => openConversation(c.id)}><MessageSquare size={14} /><span><strong>{c.title}</strong><small>{prettyDateTime(c.updatedAt)}</small></span></button>
+              {renamingId === c.id ? (
+                <form className="rename-form" onSubmit={e => { e.preventDefault(); saveRename(); }}>
+                  <label htmlFor={`rename-${c.id}`} className="sr-only">Conversation name</label>
+                  <input id={`rename-${c.id}`} autoFocus value={renameValue} maxLength={80} onChange={e => setRenameValue(e.target.value)}
+                    onFocus={e => e.currentTarget.select()} onBlur={saveRename}
+                    onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setRenamingId(""); } }} />
+                </form>
+              ) : (
+                <>
+                  <button onClick={() => openConversation(c.id)}><MessageSquare size={14} /><span><strong>{c.title}</strong><small>{prettyDateTime(c.updatedAt)}</small></span></button>
+                  <button className="icon-btn" onClick={() => startRename(c)} aria-label={`Rename conversation ${c.title}`} title="Rename"><Pencil size={14} /></button>
+                </>
+              )}
               <button className="icon-btn danger-hover" onClick={() => deleteConversation(c.id)} aria-label={`Delete conversation ${c.title}`}><Trash2 size={14} /></button>
             </div>
           )) : <p className="muted-note">Your conversations will appear here.</p>}
