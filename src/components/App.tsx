@@ -225,8 +225,8 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           <div className="sidebar-bottom">
             <div className="plan-card">
               <div className="plan-icon"><Zap size={16} /></div>
-              <strong>Prototype v0.4</strong>
-              <p>Sample-data connectors, local search, roles and approvals. See the roadmap for what is real vs. next.</p>
+              <strong>Prototype v0.5</strong>
+              <p>Chat with attachments, general-knowledge answers, sample-data connectors, roles and approvals. See the roadmap for what is real vs. next.</p>
               <div className="plan-meter"><i /></div>
               <a className="text-btn" href="#roadmap">View roadmap</a>
             </div>
