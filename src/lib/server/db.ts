@@ -100,7 +100,9 @@ async function pgDriver(url: string): Promise<Driver> {
   const pool = new pg.Pool({
     connectionString: url,
     max: Number(process.env.NEXORA_DB_POOL || 3),   // small: each serverless instance keeps its own pool
-    ssl: local || process.env.NEXORA_DB_SSL === "off" ? undefined : { rejectUnauthorized: false }
+    ssl: local || process.env.NEXORA_DB_SSL === "off" ? undefined : { rejectUnauthorized: false },
+    // A session that opens a transaction and then stalls must not hold locks for long (it would block everyone).
+    idle_in_transaction_session_timeout: 20000
   });
   const exec = (target: { query: (...a: never[]) => Promise<unknown> }): Executor => ({
     query: async (sql, params) => {
@@ -157,7 +159,13 @@ async function hasColumn(x: Executor, dialect: Dialect, table: string, column: s
 async function addColumn(x: Executor & { dialect?: Dialect }, table: string, column: string, definition: string) {
   const dialect = x.dialect ?? "sqlite";
   const def = dialect === "pg" ? definition.replace(/\bBLOB\b/g, "BYTEA") : definition;
-  if (dialect === "pg") { await x.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${def}`); return; }
+  if (dialect === "pg") {
+    // ALTER TABLE takes a table-wide lock even when the column already exists, and that lock queues behind any open
+    // transaction and then blocks every other query. Only alter when the column is really missing.
+    const found = await x.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?", [table, column]);
+    if (!found.rows.length) await x.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${def}`);
+    return;
+  }
   if (!(await hasColumn(x, dialect, table, column))) await x.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
 
