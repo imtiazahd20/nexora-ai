@@ -25,20 +25,54 @@ export class AiNotConfiguredError extends Error {
   }
 }
 
+const TRANSIENT = new Set([429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+function isTransient(e: unknown) {
+  return e instanceof OpenAI.APIError && (e.status === undefined || TRANSIENT.has(e.status));
+}
+
 class OpenAIChatModel implements ChatModel {
   private client: OpenAI;
   constructor() {
-    this.client = new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 90_000, maxRetries: 1 });
+    this.client = new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 45_000, maxRetries: 0 });
+  }
+  /** Main model, then the fallback model, then the main model once more after a pause. */
+  private attempts() {
+    const list = [config.ai.model];
+    if (config.ai.fallbackModel && config.ai.fallbackModel !== config.ai.model) list.push(config.ai.fallbackModel);
+    list.push(config.ai.model);
+    return list;
   }
   async complete(messages: ChatMessage[]) {
-    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[] });
-    return res.choices[0]?.message?.content?.trim() || "I couldn't generate a response.";
+    let last: unknown;
+    const models = this.attempts();
+    for (let i = 0; i < models.length; i++) {
+      try {
+        const res = await this.client.chat.completions.create({ model: models[i], temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[] });
+        return res.choices[0]?.message?.content?.trim() || "I couldn't generate a response.";
+      } catch (e) {
+        last = e;
+        if (!isTransient(e) || i === models.length - 1) throw e;
+        await sleep(i === models.length - 2 ? 2500 : 600);
+      }
+    }
+    throw last;
   }
   async *stream(messages: ChatMessage[]) {
-    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[], stream: true });
-    for await (const part of res) {
-      const delta = part.choices[0]?.delta?.content;
-      if (delta) yield delta;
+    const models = this.attempts();
+    for (let i = 0; i < models.length; i++) {
+      let started = false;
+      try {
+        const res = await this.client.chat.completions.create({ model: models[i], temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[], stream: true });
+        for await (const part of res) {
+          const delta = part.choices[0]?.delta?.content;
+          if (delta) { started = true; yield delta; }
+        }
+        return;
+      } catch (e) {
+        if (started || !isTransient(e) || i === models.length - 1) throw e;
+        await sleep(i === models.length - 2 ? 2500 : 600);
+      }
     }
   }
 }
@@ -102,6 +136,7 @@ export function friendlyAiError(error: unknown): { message: string; status: numb
     if (error.status === 401) return { message: "The AI provider rejected the API key. Check OPENAI_API_KEY in .env.local and restart NEXORA.", status: 502 };
     if (error.status === 429) return { message: "The AI provider is rate-limiting requests or your account is out of credit. Wait a moment, or check billing on your provider account.", status: 502 };
     if (error.status === 404) return { message: `The model "${config.ai.model}" was not found. Check OPENAI_MODEL in .env.local.`, status: 502 };
+    if (error.status === 503) return { message: "The AI provider is overloaded right now (Google's free tier is busy). NEXORA already retried with a backup model; please try again in a minute.", status: 502 };
     return { message: `The AI provider returned an error (${error.status ?? "network"}). Please try again.`, status: 502 };
   }
   if (error instanceof Error && /fetch failed|ECONNREFUSED|ENOTFOUND|timed out/i.test(error.message)) {

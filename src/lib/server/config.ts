@@ -19,6 +19,8 @@ export const config = {
     apiKey: process.env.OPENAI_API_KEY?.trim() || "",
     model: process.env.OPENAI_MODEL?.trim() || "gpt-4.1-mini",
     baseURL: process.env.OPENAI_BASE_URL?.trim() || undefined,
+    /** Tried when the main model is overloaded (503/429). Defaults to a Gemini lite model when using Google's endpoint. */
+    fallbackModel: process.env.OPENAI_FALLBACK_MODEL?.trim() || (/googleapis\.com/.test(process.env.OPENAI_BASE_URL || "") ? "gemini-3.1-flash-lite" : ""),
     /** "auto" = OpenAI embeddings when a key is set, otherwise the built-in offline embeddings. */
     embeddings: (process.env.NEXORA_EMBEDDINGS?.trim().toLowerCase() || "auto") as "auto" | "local" | "openai",
     embeddingModel: process.env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small"
