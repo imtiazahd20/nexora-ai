@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
-import { buildMessages, friendlyAiError, getModel, type ChatMessage } from "@/lib/server/ai";
+import path from "node:path";
+import { buildMessages, friendlyAiError, getModel, type ChatMessage, type ImageAttachment, type TextAttachment } from "@/lib/server/ai";
+import { extractText, IngestError, validateUpload } from "@/lib/server/ingest";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
 import { jsonError, readJson } from "@/lib/server/http";
@@ -23,20 +25,73 @@ const bodySchema = z.object({
   conversationId: z.string().uuid().optional()
 });
 
+// Files attached to a chat message. They are read for that one message and are not added to the Knowledge Hub.
+// The 4 MB total keeps requests under Vercel's 4.5 MB body limit.
+const MAX_FILES = 4;
+const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+const MAX_CHARS_PER_FILE = 40_000;
+const MAX_CHARS_TOTAL = 100_000;
+const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+
+async function readAttachments(files: File[]): Promise<{ attachments: TextAttachment[]; images: ImageAttachment[] }> {
+  if (files.length > MAX_FILES) throw new IngestError(`Attach at most ${MAX_FILES} files per message.`);
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES) throw new IngestError("Attached files are larger than 4 MB in total. Attach fewer or smaller files.");
+  const attachments: TextAttachment[] = [];
+  const images: ImageAttachment[] = [];
+  let chars = 0;
+  for (const file of files) {
+    const ext = path.extname(file.name).toLowerCase();
+    const buffer = Buffer.from(await file.arrayBuffer());
+    if (IMAGE_TYPES[ext]) {
+      if (!buffer.length) throw new IngestError(`"${file.name}" is empty.`);
+      images.push({ name: file.name, dataUrl: `data:${IMAGE_TYPES[ext]};base64,${buffer.toString("base64")}` });
+      continue;
+    }
+    try { validateUpload(file.name, buffer.length); } catch {
+      throw new IngestError(`"${file.name}" can't be attached. Use a PDF, Word (.docx), CSV, TXT, Markdown, JSON or image (PNG, JPG, WEBP, GIF) file.`);
+    }
+    let text = await extractText(file.name, buffer);
+    if (text.length > MAX_CHARS_PER_FILE) text = text.slice(0, MAX_CHARS_PER_FILE) + "\n[…file shortened…]";
+    chars += text.length;
+    if (chars > MAX_CHARS_TOTAL) throw new IngestError("The attached files contain too much text for one question. Attach fewer or shorter files.");
+    attachments.push({ name: file.name, text });
+  }
+  return { attachments, images };
+}
+
 /**
  * Streams the answer as newline-delimited JSON events:
  *   {"type":"meta","conversationId","sources"} → {"type":"delta","text"}… → {"type":"done"} | {"type":"error","message"}
+ * The body is JSON, or multipart form data (prompt, conversationId, files) when files are attached.
  */
 export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   const { workspaceId } = ctx;
-  const parsed = await readJson(request, bodySchema);
-  if (!parsed.ok) return parsed.response;
-  const { prompt } = parsed.data;
+  let input: z.infer<typeof bodySchema>;
+  let files: File[] = [];
+  if ((request.headers.get("content-type") || "").includes("multipart/form-data")) {
+    let form: FormData;
+    try { form = await request.formData(); } catch { return jsonError("Could not read the attached files. Try again with smaller files."); }
+    const checked = bodySchema.safeParse({ prompt: String(form.get("prompt") ?? ""), conversationId: form.get("conversationId") || undefined });
+    if (!checked.success) return jsonError(checked.error.issues[0]?.message || "Enter a message.");
+    input = checked.data;
+    files = form.getAll("files").filter((f): f is File => typeof f !== "string" && f.size >= 0 && "name" in f);
+  } else {
+    const parsed = await readJson(request, bodySchema);
+    if (!parsed.ok) return parsed.response;
+    input = parsed.data;
+  }
+  const { prompt } = input;
+  let extra: { attachments: TextAttachment[]; images: ImageAttachment[] } = { attachments: [], images: [] };
+  try { extra = await readAttachments(files); } catch (e) {
+    if (e instanceof IngestError) return jsonError(e.message);
+    return jsonError("Could not read the attached files.");
+  }
+  const attachedNote = files.length ? `\n\nAttached: ${files.map(f => f.name).join(", ")}` : "";
 
   let model;
   try { model = getModel(); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
-  let conversationId = parsed.data.conversationId;
+  let conversationId = input.conversationId;
   if (conversationId && !(await db.prepare("SELECT 1 FROM conversations WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)").get(conversationId, workspaceId, ctx.userId))) {
     conversationId = undefined;
   }
@@ -50,13 +105,14 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   // Conversation memory: the last 10 messages give the model context for follow-up questions.
   const history = ((await db.prepare("SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 10")
     .all(conversationId)) as ChatMessage[]).reverse();
-  const lastUserTurn = [...history].reverse().find(m => m.role === "user")?.content || "";
+  const lastUserContent = [...history].reverse().find(m => m.role === "user")?.content;
+  const lastUserTurn = typeof lastUserContent === "string" ? lastUserContent : "";
   const context = await retriever.search({ workspaceId, role: ctx.role, query: `${prompt} ${prompt.length < 60 ? lastUserTurn : ""}` });
   const sources = uniqueSources(context);
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
-    .run(randomUUID(), conversationId, prompt, now));
+    .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images });
   const encoder = new TextEncoder();
   const cid = conversationId;
 

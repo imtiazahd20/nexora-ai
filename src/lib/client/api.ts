@@ -31,10 +31,18 @@ type ChatHandlers = {
 };
 
 /** Streams an assistant answer. Resolves when done; rejects with a readable message on failure. */
-export async function streamChat(body: { prompt: string; conversationId?: string }, handlers: ChatHandlers) {
+export async function streamChat(body: { prompt: string; conversationId?: string; files?: File[] }, handlers: ChatHandlers) {
   let res: Response;
   try {
-    res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (body.files?.length) {
+      const form = new FormData(); // the browser sets the multipart header itself
+      form.append("prompt", body.prompt);
+      if (body.conversationId) form.append("conversationId", body.conversationId);
+      for (const file of body.files) form.append("files", file, file.name);
+      res = await fetch("/api/chat", { method: "POST", body: form });
+    } else {
+      res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: body.prompt, conversationId: body.conversationId }) });
+    }
   } catch {
     throw new ApiError("Could not reach the NEXORA server. Is it still running in your Terminal?", 0);
   }

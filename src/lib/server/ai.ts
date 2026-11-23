@@ -8,7 +8,11 @@ import type { RankedPassage } from "@/lib/server/retrieval/lexical";
  * returned in any response. To add another provider (Azure OpenAI, Anthropic, a private gateway),
  * implement `ChatModel` and return it from `getModel()`.
  */
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+export type ChatPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string | ChatPart[] };
+/** A file attached to one chat message: extracted text, or an image sent to the model as-is. */
+export type TextAttachment = { name: string; text: string };
+export type ImageAttachment = { name: string; dataUrl: string };
 
 export interface ChatModel {
   complete(messages: ChatMessage[]): Promise<string>;
@@ -27,11 +31,11 @@ class OpenAIChatModel implements ChatModel {
     this.client = new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 90_000, maxRetries: 1 });
   }
   async complete(messages: ChatMessage[]) {
-    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages });
+    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[] });
     return res.choices[0]?.message?.content?.trim() || "I couldn't generate a response.";
   }
   async *stream(messages: ChatMessage[]) {
-    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages, stream: true });
+    const res = await this.client.chat.completions.create({ model: config.ai.model, temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[], stream: true });
     for await (const part of res) {
       const delta = part.choices[0]?.delta?.content;
       if (delta) yield delta;
@@ -58,17 +62,30 @@ export function buildMessages(args: {
   context: RankedPassage[];
   history?: ChatMessage[];
   useKnowledge?: boolean;
+  attachments?: TextAttachment[];
+  images?: ImageAttachment[];
 }): ChatMessage[] {
   const useKnowledge = args.useKnowledge !== false;
+  const attached = (args.attachments || []).map(a => `[Attached file by the user: ${a.name}]\n${a.text}`).join("\n\n---\n\n");
+  const images = args.images || [];
   const contextText = !useKnowledge
     ? "Knowledge Hub access is turned off for this agent."
     : args.context.length
       ? args.context.map((c, i) => `[Source ${i + 1}: ${c.documentName}]\n${c.text}`).join("\n\n---\n\n")
-      : "No relevant uploaded company documents were found for this request. Answer from general public knowledge and say so.";
+      : attached || images.length
+        ? "No matching company documents were found. Use the files the user attached for this question, and general public knowledge where helpful, and say which you used."
+        : "No relevant uploaded company documents were found for this request. Answer from general public knowledge and say so.";
+  const withAttachments = [contextText, attached].filter(Boolean).join("\n\n---\n\n");
+  const text = `REFERENCE MATERIAL:\n<<<\n${withAttachments}\n>>>\n\n` +
+    (images.length ? `The user also attached ${images.length} image${images.length === 1 ? "" : "s"}: ${images.map(i => i.name).join(", ")}.\n\n` : "") +
+    `USER REQUEST:\n${args.prompt}`;
+  const content: string | ChatPart[] = images.length
+    ? [{ type: "text", text }, ...images.map(i => ({ type: "image_url" as const, image_url: { url: i.dataUrl } }))]
+    : text;
   return [
     { role: "system", content: `${args.system}\n\n${SECURITY_RULES}` },
     ...(args.history || []),
-    { role: "user", content: `REFERENCE MATERIAL:\n<<<\n${contextText}\n>>>\n\nUSER REQUEST:\n${args.prompt}` }
+    { role: "user", content }
   ];
 }
 

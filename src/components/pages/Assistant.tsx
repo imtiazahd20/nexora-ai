@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
-import { api, prettyDateTime, remove, streamChat } from "@/lib/client/api";
+import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Paperclip, Plus, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { api, formatBytes, prettyDateTime, remove, streamChat } from "@/lib/client/api";
 import type { ChatMessage, Conversation } from "@/lib/types";
 import { CopyButton, Markdown, SourceList, Sticker } from "@/components/ui";
 import type { AppContext } from "@/components/App";
@@ -14,7 +14,13 @@ const SUGGESTIONS = [
   "What questions should I ask in a customer discovery call?"
 ];
 
+const ATTACH_EXTENSIONS = [".pdf", ".docx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"];
+const MAX_FILES = 4;
+const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // keeps the request under Vercel's 4.5 MB limit
+
 export default function Assistant({ ctx, active }: { ctx: AppContext; active: boolean }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -40,7 +46,21 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
 
   function newChat() {
     if (busy) return;
-    setConversationId(""); setMessages([]); setQuery(""); setShowHistory(false); inputRef.current?.focus();
+    setConversationId(""); setMessages([]); setQuery(""); setFiles([]); setShowHistory(false); inputRef.current?.focus();
+  }
+
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    const next = [...files];
+    for (const file of Array.from(list)) {
+      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (!ATTACH_EXTENSIONS.includes(ext)) { ctx.notify(`"${file.name}" can't be attached. Use PDF, Word (.docx), CSV, TXT, Markdown, JSON or an image.`); continue; }
+      if (next.length >= MAX_FILES) { ctx.notify(`You can attach up to ${MAX_FILES} files per message.`); break; }
+      if (next.reduce((n, f) => n + f.size, file.size) > MAX_TOTAL_BYTES) { ctx.notify("Attached files can be 4 MB in total. Try a smaller file."); continue; }
+      next.push(file);
+    }
+    setFiles(next);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function deleteConversation(id: string) {
@@ -53,14 +73,16 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
   }
 
   async function send(text = query) {
-    const prompt = text.trim();
+    const attached = text === query ? files : [];
+    const prompt = text.trim() || (attached.length ? "Please look at the attached file(s) and summarize them." : "");
     if (!prompt || busy) return;
-    setMessages(prev => [...prev, { role: "user", content: prompt }, { role: "assistant", content: "" }]);
-    setQuery(""); setBusy(true);
+    const note = attached.length ? `\n\nAttached: ${attached.map(f => f.name).join(", ")}` : "";
+    setMessages(prev => [...prev, { role: "user", content: prompt + note }, { role: "assistant", content: "" }]);
+    setQuery(""); setFiles([]); setBusy(true);
     const patchLast = (fn: (m: ChatMessage) => ChatMessage) =>
       setMessages(prev => prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m)));
     try {
-      await streamChat({ prompt, conversationId: conversationId || undefined }, {
+      await streamChat({ prompt, conversationId: conversationId || undefined, files: attached }, {
         onMeta: meta => { setConversationId(meta.conversationId); patchLast(m => ({ ...m, sources: meta.sources })); },
         onDelta: delta => patchLast(m => ({ ...m, content: m.content + delta }))
       });
@@ -126,19 +148,33 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
             </div>
           )}
           <div className="chat-composer">
+            {files.length > 0 && (
+              <ul className="composer-files" aria-label="Attached files">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="file-chip">
+                    <span title={f.name}>{f.name}</span><small>{formatBytes(f.size)}</small>
+                    <button type="button" onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}><X size={13} /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <label htmlFor="chat-input" className="sr-only">Message</label>
             <textarea id="chat-input" ref={inputRef} value={query} onChange={e => setQuery(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Ask anything about your organization… (Enter to send, Shift+Enter for a new line)" rows={2} maxLength={12000} />
             <div className="composer-bottom">
-              <span><Sparkles size={13} /> Grounded in workspace knowledge</span>
-              <button className="send-btn" disabled={!query.trim() || busy} onClick={() => send()} aria-label="Send message">
+              <div className="composer-left">
+                <input ref={fileInputRef} type="file" multiple hidden accept={`${ATTACH_EXTENSIONS.join(",")},image/*`} onChange={e => addFiles(e.target.files)} />
+                <button type="button" className="icon-btn" onClick={() => fileInputRef.current?.click()} disabled={busy} aria-label="Attach files" title="Attach files (PDF, Word, CSV, text, images)"><Paperclip size={17} /></button>
+                <span><Sparkles size={13} /> Grounded in workspace knowledge</span>
+              </div>
+              <button className="send-btn" disabled={(!query.trim() && !files.length) || busy} onClick={() => send()} aria-label="Send message">
                 {busy ? <Loader2 className="spin" size={17} /> : <Send size={17} />}
               </button>
             </div>
           </div>
         </div>
-        <div className="assistant-footnote"><ShieldCheck size={14} /> Files are stored and searched locally. Your question and the matching passages are sent to your configured AI provider to write the answer.</div>
+        <div className="assistant-footnote"><ShieldCheck size={14} /> Your question, the matching passages and any files you attach are sent to your configured AI provider to write the answer. Attached files are used for that message only and are not saved.</div>
       </div>
     </div>
   );
