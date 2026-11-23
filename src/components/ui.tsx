@@ -102,6 +102,15 @@ export function Feature({ icon, title, text, action, onClick, color }: { icon: R
 
 export type StickerTone = "blue" | "yellow" | "peach" | "lime" | "red";
 
+/** Small credit line fixed at the bottom centre of every screen. */
+export function Watermark() {
+  return (
+    <div className="watermark">
+      <strong>Nexora AI - Your Company Brain</strong> by imtiaz.ahd20@gmail.com
+    </div>
+  );
+}
+
 export function Sticker({ children, tone = "blue", tilt = "l" }: { children: ReactNode; tone?: StickerTone; tilt?: "l" | "r" }) {
   return <span className={`sticker ${tone === "blue" ? "" : tone} ${tilt === "r" ? "tilt-r" : ""}`}>{children}</span>;
 }

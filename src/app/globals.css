@@ -328,7 +328,7 @@ code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .history-item.active .rename-form input { background: var(--card); }
 @media (hover: none) { .history-item .icon-btn { opacity: 1; } }
 /* The assistant uses the full width and height of the window instead of a centred narrow column. */
-.page-content.wide { max-width: none; padding: 26px 28px 30px; }
+.page-content.wide { max-width: none; padding: 26px 28px 44px; }
 .page-content.wide .assistant-grid { grid-template-columns: 300px minmax(0, 1fr); gap: 28px; }
 .page-content.wide .chat-panel { height: calc(100vh - 250px); min-height: 520px; }
 .page-content.wide .message-list { max-height: none; min-height: 0; padding: 32px 36px; }
@@ -746,3 +746,7 @@ select.form-input { appearance: auto; }
 .via-tag + .hit-score { margin-left: 8px; }
 .doc-cell small { display: inline-flex; align-items: center; gap: 4px; }
 .next-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; border: 1.5px dashed var(--ink); font-size: 11px; font-style: normal; font-weight: 700; color: var(--muted); }
+
+/* Credit line fixed at the bottom centre of every screen */
+.watermark { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 5; font-size: 11px; line-height: 1.3; color: var(--muted2, #8a8f98); text-align: center; max-width: 92vw; pointer-events: none; user-select: none; opacity: .85; }
+.watermark strong { font-weight: 700; color: var(--muted, #6b7280); }

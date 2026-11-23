@@ -8,7 +8,7 @@ import {
 import { api, ApiError, sendJson } from "@/lib/client/api";
 import { can as canDo, ROLE_LABEL, type Permission } from "@/lib/permissions";
 import type { Agent, DocumentSummary, SessionInfo, Stats } from "@/lib/types";
-import { Modal, ModalHead } from "@/components/ui";
+import { Modal, ModalHead, Watermark } from "@/components/ui";
 import Auth from "@/components/Auth";
 import Teams from "@/components/pages/Teams";
 import Approvals from "@/components/pages/Approvals";
@@ -67,8 +67,8 @@ export default function App() {
     catch (e) { setError(e instanceof Error ? e.message : "Could not reach NEXORA."); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  if (error) return <main className="app-shell light auth-shell"><div className="auth-card"><h1>Can&apos;t reach NEXORA</h1><p>{error}</p><button className="primary-btn auth-submit" onClick={load}>Try again</button></div></main>;
-  if (!session) return <main className="app-shell light auth-shell"><p className="muted-note">Loading…</p></main>;
+  if (error) return <main className="app-shell light auth-shell"><div className="auth-card"><h1>Can&apos;t reach NEXORA</h1><p>{error}</p><button className="primary-btn auth-submit" onClick={load}>Try again</button></div><Watermark /></main>;
+  if (!session) return <main className="app-shell light auth-shell"><p className="muted-note">Loading…</p><Watermark /></main>;
   if (!session.user) return <Auth needsSetup={session.needsSetup} setupCodeRequired={!!(session as { setupCodeRequired?: boolean }).setupCodeRequired} onDone={load} />;
   return <Shell key={session.workspace?.id} session={session} reloadSession={load} />;
 }
@@ -176,6 +176,7 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
   return (
     <main className={`app-shell ${theme}`}>
       <Decor />
+      <Watermark />
       <aside className={`sidebar ${collapsed ? "collapsed" : ""} ${mobileNav ? "mobile-open" : ""}`} aria-label="Main navigation">
         <div className="brand-row">
           <a className="brand-link" href="/#overview" aria-label="NEXORA AI home">

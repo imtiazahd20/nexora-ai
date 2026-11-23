@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BrainCircuit, Loader2, LogIn, ShieldCheck, Sparkles } from "lucide-react";
 import { sendJson } from "@/lib/client/api";
-import { InlineError, Squiggle, Sticker } from "@/components/ui";
+import { InlineError, Squiggle, Sticker, Watermark } from "@/components/ui";
 
 /** Sign-in for returning people, or first-time setup that creates the first admin. */
 export default function Auth({ needsSetup, setupCodeRequired = false, onDone }: { needsSetup: boolean; setupCodeRequired?: boolean; onDone: () => void }) {
@@ -58,6 +58,7 @@ export default function Auth({ needsSetup, setupCodeRequired = false, onDone }: 
         <div className="modal-hint"><ShieldCheck size={14} /> Passwords are stored as salted hashes on this computer. Single sign-on (SSO) with your company identity provider is planned.</div>
         <Squiggle className="auth-doodle" />
       </section>
+      <Watermark />
     </main>
   );
 }
