@@ -1,0 +1,31 @@
+import "server-only";
+import path from "node:path";
+
+/**
+ * Central server-side configuration. Secrets are read here and never leave the server.
+ * Nothing in this file may be imported by a client component ("server-only" enforces that at build time).
+ */
+export const config = {
+  workspaceName: process.env.NEXORA_WORKSPACE_NAME?.trim() || "Acme Workspace",
+  dbPath: path.resolve(process.env.NEXORA_DB_PATH || "./data/nexora.sqlite"),
+  uploadDir: path.resolve(process.env.NEXORA_UPLOAD_DIR || "./uploads"),
+  maxUploadBytes: 12 * 1024 * 1024,
+  maxExtractedChars: 2_000_000,
+  ai: {
+    apiKey: process.env.OPENAI_API_KEY?.trim() || "",
+    model: process.env.OPENAI_MODEL?.trim() || "gpt-4.1-mini",
+    baseURL: process.env.OPENAI_BASE_URL?.trim() || undefined,
+    /** "auto" = OpenAI embeddings when a key is set, otherwise the built-in offline embeddings. */
+    embeddings: (process.env.NEXORA_EMBEDDINGS?.trim().toLowerCase() || "auto") as "auto" | "local" | "openai",
+    embeddingModel: process.env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small"
+  }
+};
+
+/** Public, non-secret view of the AI setup. Safe to send to the browser. */
+export function aiStatus() {
+  return {
+    configured: Boolean(config.ai.apiKey),
+    model: config.ai.model,
+    provider: config.ai.baseURL ? "OpenAI-compatible endpoint" : "OpenAI"
+  };
+}

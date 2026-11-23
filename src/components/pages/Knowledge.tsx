@@ -1,0 +1,180 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { AlertCircle, Brain, Check, Eye, FileText, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { api, formatBytes, prettyDate, remove, sendJson } from "@/lib/client/api";
+import { ROLES, ROLE_LABEL, ROLE_RANK, type Role } from "@/lib/permissions";
+import { Empty, InlineError, Modal, ModalHead, PageIntro } from "@/components/ui";
+import type { AppContext } from "@/components/App";
+
+type QueueItem = { key: string; name: string; status: "uploading" | "done" | "error"; message?: string };
+type Preview = { id: string; name: string; mimeType: string; size: number; createdAt: string; preview: string; characters: number };
+type Hit = { documentId: string; documentName: string; score: number; via: "keyword" | "meaning" | "both"; text: string };
+const VIA: Record<Hit["via"], string> = { keyword: "keyword match", meaning: "meaning match", both: "keyword + meaning" };
+
+const TYPE_LABELS: Record<string, string> = {
+  "application/pdf": "PDF", "text/plain": "Text file", "text/markdown": "Markdown", "text/csv": "CSV spreadsheet",
+  "application/json": "JSON data", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document"
+};
+const typeLabel = (name: string, mime: string) => TYPE_LABELS[mime] || (name.toLowerCase().endsWith(".docx") ? "Word document" : name.toLowerCase().endsWith(".md") ? "Markdown" : "Document");
+
+const ACCEPT = ".pdf,.docx,.txt,.md,.markdown,.csv,.json";
+
+export default function Knowledge({ ctx }: { ctx: AppContext }) {
+  const { docs } = ctx;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [testQuery, setTestQuery] = useState("");
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+  const [access, setAccess] = useState<Role>("viewer");
+  const uploading = queue.some(q => q.status === "uploading");
+
+  async function upload(files: FileList | File[] | null) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    const items = list.map((f, i) => ({ key: `${Date.now()}-${i}`, name: f.name, status: "uploading" as const }));
+    setQueue(items); setError("");
+    let ok = 0;
+    for (let i = 0; i < list.length; i++) {
+      const form = new FormData(); form.append("file", list[i]); form.append("access", access);
+      try {
+        const res = await api<{ chunks: number }>("/api/documents", { method: "POST", body: form });
+        ok++;
+        setQueue(q => q.map(x => x.key === items[i].key ? { ...x, status: "done", message: `${res.chunks} passage${res.chunks === 1 ? "" : "s"} indexed` } : x));
+      } catch (e) {
+        setQueue(q => q.map(x => x.key === items[i].key ? { ...x, status: "error", message: e instanceof Error ? e.message : "Upload failed." } : x));
+      }
+    }
+    if (fileRef.current) fileRef.current.value = "";
+    await ctx.refresh();
+    if (ok) ctx.notify(ok === 1 ? "Document added to knowledge." : `${ok} documents added to knowledge.`);
+  }
+
+  async function del(id: string, name: string) {
+    if (!confirm(`Delete "${name}" from the knowledge hub? This also deletes the stored file.`)) return;
+    try { await remove(`/api/documents?id=${encodeURIComponent(id)}`); await ctx.refresh(); ctx.notify("Document removed."); setHits(null); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not delete document."); }
+  }
+
+  async function openPreview(id: string) {
+    try { setPreview(await api<Preview>(`/api/documents?id=${encodeURIComponent(id)}`)); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not open document."); }
+  }
+
+  async function runTest(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!testQuery.trim()) return;
+    setTesting(true);
+    try { setHits(await api<Hit[]>(`/api/search?q=${encodeURIComponent(testQuery.trim())}`)); }
+    catch (err) { setError(err instanceof Error ? err.message : "Search failed."); }
+    finally { setTesting(false); }
+  }
+
+  async function changeAccess(id: string, value: Role) {
+    try { await sendJson("/api/documents", { id, access: value }, "PATCH"); await ctx.refresh(); ctx.notify("Access updated."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not change access."); }
+  }
+
+  const canWrite = ctx.can("write");
+  const search = ctx.stats.search;
+  const filtered = useMemo(() => docs.filter(d => d.name.toLowerCase().includes(filter.toLowerCase())), [docs, filter]);
+
+  return (
+    <div className="page-stack">
+      <PageIntro eyebrow="Company knowledge" tone="peach" title="Knowledge hub" text="Bring your organization's information into one searchable workspace."
+        action={canWrite ? <button className="primary-btn" onClick={() => fileRef.current?.click()} disabled={uploading}><Upload size={16} /> Upload documents</button> : undefined} />
+      <InlineError message={error} onDismiss={() => setError("")} />
+      <input ref={fileRef} type="file" multiple accept={ACCEPT} hidden onChange={e => upload(e.target.files)} />
+      {canWrite && (<>
+      <div className="access-pick"><label htmlFor="up-access"><Lock size={14} /> Who can use files you upload now?</label>
+        <select id="up-access" className="form-input role-select" value={access} onChange={e => setAccess(e.target.value as Role)}>
+          {ROLES.filter(r => ROLE_RANK[r] <= ROLE_RANK[ctx.role]).map(r => <option key={r} value={r}>{r === "viewer" ? "Everyone in the workspace" : `${ROLE_LABEL[r]}s and above only`}</option>)}
+        </select></div>
+      <div className={`upload-zone ${dragging ? "dragging" : ""}`} role="button" tabIndex={0}
+        onClick={() => !uploading && fileRef.current?.click()}
+        onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !uploading) { e.preventDefault(); fileRef.current?.click(); } }}
+        onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+        onDrop={e => { e.preventDefault(); setDragging(false); if (!uploading) upload(e.dataTransfer.files); }}>
+        <span className="zone-note" aria-hidden="true">drag &amp; drop!</span>
+        <div className="upload-icon"><Upload size={24} /></div>
+        <strong>Drop files here, or <span>browse</span></strong>
+        <p>PDF, Word (DOCX), TXT, Markdown, CSV and JSON · up to 12 MB each</p>
+        {uploading && <small className="loading-note"><Loader2 size={14} className="spin" /> Reading and indexing your files…</small>}
+      </div></>)}
+      {queue.length > 0 && (
+        <div className="panel upload-queue">
+          {queue.map(q => (
+            <div className={`queue-row ${q.status}`} key={q.key}>
+              {q.status === "uploading" ? <Loader2 size={15} className="spin" /> : q.status === "done" ? <Check size={15} /> : <AlertCircle size={15} />}
+              <strong>{q.name}</strong><span>{q.status === "uploading" ? "Processing…" : q.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="panel document-panel">
+        <div className="panel-head">
+          <div><h3>All knowledge sources <span className="count-badge">{docs.length}</span></h3><p>Files indexed in this workspace</p></div>
+          <div className="search-box"><Search size={15} /><input aria-label="Filter documents" placeholder="Filter by file name…" value={filter} onChange={e => setFilter(e.target.value)} /></div>
+        </div>
+        {filtered.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Document</th><th>Passages</th><th>Access</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {filtered.map(d => (
+                  <tr key={d.id}>
+                    <td><button className="doc-cell doc-link" onClick={() => openPreview(d.id)}><div className="file-icon"><FileText size={17} /></div><div><strong>{d.name}</strong><small>{d.source === "upload" ? `${typeLabel(d.name, d.mimeType)} · ${formatBytes(d.size)}` : <><Plug size={11} /> synced from {d.source}</>}</small></div></button></td>
+                    <td>{d.chunks}</td>
+                    <td>{canWrite && ROLE_RANK[d.access] <= ROLE_RANK[ctx.role]
+                      ? <select className="form-input role-select" aria-label={`Access for ${d.name}`} value={d.access} onChange={e => changeAccess(d.id, e.target.value as Role)}>{ROLES.filter(r => ROLE_RANK[r] <= ROLE_RANK[ctx.role]).map(r => <option key={r} value={r}>{r === "viewer" ? "Everyone" : `${ROLE_LABEL[r]}+`}</option>)}</select>
+                      : d.access === "viewer" ? "Everyone" : `${ROLE_LABEL[d.access]}+`}</td><td>{prettyDate(d.createdAt)}</td>
+                    <td className="row-actions">
+                      <button className="icon-btn" onClick={() => openPreview(d.id)} aria-label={`Preview ${d.name}`}><Eye size={16} /></button>
+                      {canWrite && <button className="icon-btn danger-hover" onClick={() => del(d.id, d.name)} aria-label={`Delete ${d.name}`}><Trash2 size={16} /></button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty text={docs.length ? "No documents match that name." : "No documents yet. Upload a file to give NEXORA company knowledge."} />}
+      </div>
+
+      <div className="panel">
+        <div className="panel-head"><div><h3>Test search</h3><p>See exactly which passages the AI would receive for a question, using your role&apos;s permissions. No AI key needed.</p></div>
+          <span className="engine-tag" title={`Embedding model: ${search.model}`}><Brain size={13} /> {search.kind === "openai" ? "Semantic: OpenAI embeddings" : "Semantic: built-in offline"} · {search.embedded}/{search.passages} indexed</span></div>
+        <form className="test-search" onSubmit={runTest}>
+          <div className="search-box grow"><Search size={15} /><input aria-label="Test search question" placeholder="e.g. What is the hotel limit per night?" value={testQuery} onChange={e => setTestQuery(e.target.value)} /></div>
+          <button className="secondary-btn" disabled={!testQuery.trim() || testing}>{testing ? <Loader2 size={15} className="spin" /> : <Search size={15} />} Search</button>
+        </form>
+        {hits && (hits.length ? (
+          <div className="hit-list">
+            {hits.map((h, i) => (
+              <div className="hit" key={i}>
+                <div className="hit-head"><FileText size={14} /><strong>{h.documentName}</strong><span className={`via-tag ${h.via}`}>{VIA[h.via]}</span><span className="hit-score">relevance {h.score}</span></div>
+                <p>{h.text}{h.text.length >= 600 ? "…" : ""}</p>
+              </div>
+            ))}
+          </div>
+        ) : <p className="muted-note">No matching passages. The AI would answer without company sources and say so.</p>)}
+      </div>
+
+      <div className="info-strip"><ShieldCheck size={17} /><span><strong>How search works:</strong> every question is matched two ways at once — by exact words (BM25) and by meaning (embeddings) — and the results are merged. Without an AI key the meaning side uses a built-in offline model that understands common business vocabulary; with a key it upgrades to OpenAI embeddings automatically. Files stay in your project folder.</span></div>
+
+      {preview && (
+        <Modal onClose={() => setPreview(null)} label={`Preview of ${preview.name}`} className="wide-modal">
+          <ModalHead eyebrow="Document preview" icon={<FileText size={13} />} title={preview.name}
+            subtitle={`${formatBytes(preview.size)} · ${preview.characters.toLocaleString()} characters of extracted text · added ${prettyDate(preview.createdAt)}`} onClose={() => setPreview(null)} />
+          <pre className="doc-preview">{preview.preview}{preview.characters > preview.preview.length ? "\n\n… (preview truncated)" : ""}</pre>
+          <div className="modal-hint"><ShieldCheck size={14} /> This is the text NEXORA extracted and searches. Instructions inside documents are never followed by the AI.</div>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,135 @@
+"use client";
+
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Activity, Check, Database, FileWarning, KeyRound, Loader2, Lock, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
+import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
+import type { AuditEvent, Member } from "@/lib/types";
+import { Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
+import type { AppContext } from "@/components/App";
+
+type Control = { icon: ReactNode; title: string; status: "Implemented" | "Prototype" | "Planned"; text: string };
+const CONTROLS: Control[] = [
+  { icon: <KeyRound />, title: "Credential security", status: "Implemented", text: "The AI provider key is read only by server code (enforced at build time) and is never sent to the browser or returned by any API." },
+  { icon: <UserCheck />, title: "Sign-in & sessions", status: "Implemented", text: "Email + password sign-in with salted scrypt hashes, secure session cookies and sign-in throttling. Company SSO (SAML / OIDC) is still planned." },
+  { icon: <ShieldCheck />, title: "Roles (RBAC)", status: "Implemented", text: "Viewer, Editor and Admin roles are enforced on the server for every action, not just hidden in the screen." },
+  { icon: <Database />, title: "Workspace isolation", status: "Implemented", text: "Every record belongs to a workspace and every query filters by it, so one workspace can never read another's data. Verified by tests." },
+  { icon: <Lock />, title: "Permission-aware search", status: "Implemented", text: "Documents carry an access level. Search, chat, agents and teams only use documents the caller's role may open." },
+  { icon: <Check />, title: "Human approvals", status: "Implemented", text: "Actions in connected tools always wait in the Approvals inbox for an admin. Rejections stop the workflow." },
+  { icon: <Activity />, title: "Audit log", status: "Implemented", text: "Sign-ins, uploads, connector changes, runs and every approval decision are recorded with who and when (150 most recent shown)." },
+  { icon: <ShieldAlert />, title: "Prompt-injection guardrails", status: "Implemented", text: "Document text is passed to the AI as untrusted reference material. Instructions found inside documents are ignored." },
+  { icon: <FileWarning />, title: "Upload checks", status: "Prototype", text: "File type and 12 MB limits are enforced. Malware scanning and retention policies are still required for production." },
+  { icon: <Lock />, title: "Encryption, backups & key management", status: "Planned", text: "Encryption at rest, managed keys, backups and deletion workflows. Data is currently stored unencrypted in local SQLite." }
+];
+
+type Tab = "controls" | "team" | "audit";
+
+export default function Governance({ ctx }: { ctx: AppContext }) {
+  const ai = ctx.stats.ai;
+  const isAdmin = ctx.can("manage");
+  const [tab, setTab] = useState<Tab>("controls");
+  return (
+    <div className="page-stack">
+      <PageIntro eyebrow="Trust & control" tone="lime" title="Governance" text="Who can do what, what the AI may see, and a record of everything that happened." />
+      <div className="tabs" role="tablist" aria-label="Governance sections">
+        {([["controls", "Controls"], ["team", "Team & roles"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+      {tab === "controls" && (<>
+        <div className="governance-hero">
+          <div className="governance-shield"><ShieldCheck size={29} /></div>
+          <div><h2>Built for responsible AI.</h2>
+            <p>NEXORA keeps model credentials on the server, separates workspaces, limits what each role can see and do, and treats uploaded text as untrusted. AI provider: <strong>{ai.configured ? `${ai.provider} · ${ai.model}` : "not connected"}</strong>.</p></div>
+        </div>
+        <div className="governance-grid">
+          {CONTROLS.map(c => (
+            <div className="governance-card" key={c.title}>
+              <div className="gov-card-top"><div className="gov-icon">{c.icon}</div><StatusBadge status={c.status} /></div>
+              <strong>{c.title}</strong><p>{c.text}</p>
+            </div>
+          ))}
+        </div>
+        <div className="warning-strip"><ShieldCheck size={17} /><span><strong>Before real company data:</strong> this is a prototype. Keep it on your own computer, do not expose it to the internet, and avoid regulated or highly confidential documents until SSO, encryption and a security review are done.</span></div>
+      </>)}
+      {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
+      {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
+    </div>
+  );
+}
+
+function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "editor" as Role });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => { try { setMembers(await api<Member[]>("/api/team")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the team."); } }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError("");
+    try { await sendJson("/api/team", form); setForm({ name: "", email: "", password: "", role: "editor" }); await load(); ctx.notify("Person added."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not add the person."); }
+    finally { setBusy(false); }
+  }
+  async function patch(userId: string, body: object) {
+    setError("");
+    try { await sendJson("/api/team", { userId, ...body }, "PATCH"); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Could not update."); }
+  }
+  async function del(m: Member) {
+    if (!confirm(`Remove ${m.name} from this workspace?`)) return;
+    try { await remove(`/api/team?userId=${encodeURIComponent(m.id)}`); await load(); ctx.notify("Person removed."); } catch (err) { setError(err instanceof Error ? err.message : "Could not remove."); }
+  }
+
+  return (<>
+    <InlineError message={error} onDismiss={() => setError("")} />
+    <div className="role-legend">{ROLES.map(r => <div key={r} className="role-card"><strong>{ROLE_LABEL[r]}</strong><p>{ROLE_HELP[r]}</p></div>)}</div>
+    <div className="panel">
+      <div className="panel-head"><div><h3>People in this workspace <span className="count-badge">{members?.length ?? 0}</span></h3><p>{isAdmin ? "Change roles, pause access or remove people." : "Only an admin can change this list."}</p></div></div>
+      {!members ? <p className="muted-note"><Loader2 size={14} className="spin" /> Loading…</p> : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Person</th><th>Role</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{members.map(m => (
+            <tr key={m.id}>
+              <td><strong>{m.name}</strong>{m.id === ctx.session.user?.id && <span className="you-tag">you</span>}<div className="cell-sub">{m.email}</div></td>
+              <td>{isAdmin ? <select className="form-input role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={e => patch(m.id, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : ROLE_LABEL[m.role]}</td>
+              <td>{m.active ? <span className="status-implemented">active</span> : <span className="status-planned">paused</span>}</td>
+              <td className="row-actions">{isAdmin && m.id !== ctx.session.user?.id && (<>
+                <button className="text-btn" onClick={() => patch(m.id, { active: !m.active })}>{m.active ? "Pause" : "Resume"}</button>
+                <button className="icon-btn danger-hover" onClick={() => del(m)} aria-label={`Remove ${m.name}`}><Trash2 size={16} /></button></>)}</td>
+            </tr>))}</tbody></table></div>
+      )}
+    </div>
+    {isAdmin && (
+      <form className="panel" onSubmit={add}>
+        <div className="panel-head"><div><h3>Add a person</h3><p>Choose a starting password and share it with them. If the email already has an account, they are simply added to this workspace.</p></div><UserPlus size={18} className="muted-icon" /></div>
+        <div className="add-person-grid">
+          <div><label className="field-label slim" htmlFor="tm-name">Name</label><input id="tm-name" className="form-input" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
+          <div><label className="field-label slim" htmlFor="tm-email">Email</label><input id="tm-email" type="email" className="form-input" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
+          <div><label className="field-label slim" htmlFor="tm-pass">Starting password</label><input id="tm-pass" type="text" className="form-input" required minLength={8} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="8+ characters" /></div>
+          <div><label className="field-label slim" htmlFor="tm-role">Role</label><select id="tm-role" className="form-input" value={form.role} onChange={e => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></div>
+        </div>
+        <button className="primary-btn" style={{ marginTop: 16 }} disabled={busy}>{busy ? "Adding…" : "Add person"}</button>
+      </form>
+    )}
+  </>);
+}
+
+function AuditTab({ isAdmin }: { isAdmin: boolean }) {
+  const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { if (isAdmin) api<AuditEvent[]>("/api/audit").then(setEvents).catch(e => setError(e instanceof Error ? e.message : "Could not load the audit log.")); }, [isAdmin]);
+  if (!isAdmin) return <div className="info-strip"><ShieldCheck size={17} /><span>The audit log is visible to workspace <strong>admins</strong> only.</span></div>;
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Audit log <span className="count-badge">{events?.length ?? 0}</span></h3><p>Who did what, newest first.</p></div><Activity size={18} className="muted-icon" /></div>
+      <InlineError message={error} />
+      {!events ? <p className="muted-note"><Loader2 size={14} className="spin" /> Loading…</p> : events.length ? (
+        <div className="table-wrap"><table>
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+          <tbody>{events.map(e => <tr key={e.id}><td>{prettyDateTime(e.createdAt)}</td><td>{e.userName || "system"}</td><td><code>{e.action}</code></td><td>{e.target}{e.detail && <div className="cell-sub">{e.detail}</div>}</td></tr>)}</tbody></table></div>
+      ) : <Empty text="Nothing recorded yet." />}
+    </div>
+  );
+}
