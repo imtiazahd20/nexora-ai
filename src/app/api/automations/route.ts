@@ -39,17 +39,17 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
   const problem = validateActions(parsed.data.steps);
   if (problem) return jsonError(problem);
   const id = randomUUID(); const now = new Date().toISOString();
-  db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(id, ctx.workspaceId, parsed.data.name, parsed.data.description, JSON.stringify(parsed.data.steps), now, now);
-  audit(ctx, "automation.created", parsed.data.name);
+  (await db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, ctx.workspaceId, parsed.data.name, parsed.data.description, JSON.stringify(parsed.data.steps), now, now));
+  (await audit(ctx, "automation.created", parsed.data.name));
   return NextResponse.json({ id }, { status: 201 });
 });
 
 export const DELETE = guarded("write", async (request: NextRequest, ctx) => {
   const id = request.nextUrl.searchParams.get("id");
   if (!id) return jsonError("Automation id is required.");
-  const r = db.prepare("DELETE FROM automations WHERE id = ? AND workspace_id = ?").run(id, ctx.workspaceId);
+  const r = (await db.prepare("DELETE FROM automations WHERE id = ? AND workspace_id = ?").run(id, ctx.workspaceId));
   if (!r.changes) return jsonError("Automation not found.", 404);
-  audit(ctx, "automation.deleted", id);
+  (await audit(ctx, "automation.deleted", id));
   return NextResponse.json({ success: true });
 });

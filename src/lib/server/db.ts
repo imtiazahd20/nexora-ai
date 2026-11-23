@@ -1,36 +1,171 @@
 import "server-only";
-import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "@/lib/server/config";
 import { chunkText } from "@/lib/server/retrieval/chunking";
 
 /**
- * SQLite storage for the local MVP. Every table carries `workspace_id` so the same schema can be
- * moved to Postgres (+ pgvector) with tenant isolation later without reshaping the data.
+ * Storage layer. NEXORA runs on one of three databases, chosen by environment variables:
+ *   - DATABASE_URL set            -> PostgreSQL (Supabase, for Vercel and other online hosting)
+ *   - NEXORA_DB_DRIVER=pglite     -> in-process Postgres (used by the automated tests)
+ *   - otherwise                   -> a local SQLite file (the double-click setup)
+ * Every table carries `workspace_id`, so tenant isolation works the same on all of them.
+ * Application SQL is written once, with `?` placeholders; this file adapts it to each database.
  */
-fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+export type Dialect = "sqlite" | "pg";
+type Row = Record<string, unknown>;
+type Result = { rows: Row[]; changes: number };
 
-const globalForDb = globalThis as unknown as { __nexoraDb?: Database.Database };
-
-function open() {
-  const db = new Database(config.dbPath);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  migrate(db);
-  return db;
+interface Executor {
+  query(sql: string, params: unknown[]): Promise<Result>;
+  exec(sql: string): Promise<void>;
+}
+interface Driver extends Executor {
+  dialect: Dialect;
+  transaction<T>(fn: (tx: Executor) => Promise<T>): Promise<T>;
 }
 
-function hasColumn(db: Database.Database, table: string, column: string) {
-  return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(c => c.name === column);
+export interface Statement {
+  get(...params: unknown[]): Promise<unknown>;
+  all(...params: unknown[]): Promise<unknown[]>;
+  run(...params: unknown[]): Promise<{ changes: number }>;
+}
+export interface Queryable {
+  prepare(sql: string): Statement;
+}
+export interface Database extends Queryable {
+  dialect: Dialect;
+  transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>;
 }
 
-function addColumn(db: Database.Database, table: string, column: string, definition: string) {
-  if (!hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+/** Quote camelCase aliases (`as createdAt`) so Postgres keeps their capitals like SQLite does. */
+function normalise(sql: string) {
+  return sql.replace(/\bas\s+([a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)\b/g, 'as "$1"');
+}
+function toPgPlaceholders(sql: string) {
+  let n = 0;
+  return sql.replace(/\?/g, () => `$${++n}`);
+}
+function clean(params: unknown[]) {
+  return params.map(p => (p === undefined ? null : p));
+}
+function fixValues(rows: Row[]): Row[] {
+  for (const row of rows) for (const k of Object.keys(row)) {
+    const v = row[k];
+    if (v instanceof Uint8Array && !Buffer.isBuffer(v)) row[k] = Buffer.from(v);
+  }
+  return rows;
 }
 
-function migrate(db: Database.Database) {
-  db.exec(`
+async function sqliteDriver(): Promise<Driver> {
+  const Database = (await import("better-sqlite3")).default;
+  fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+  const raw = new Database(config.dbPath);
+  raw.pragma("journal_mode = WAL");
+  raw.pragma("foreign_keys = ON");
+  const run = (sql: string, params: unknown[]): Result => {
+    const stmt = raw.prepare(sql);
+    if (stmt.reader) return { rows: stmt.all(...(params as never[])) as Row[], changes: 0 };
+    return { rows: [], changes: stmt.run(...(params as never[])).changes };
+  };
+  // One connection: while a transaction is open, other statements wait so they cannot join it by accident.
+  let active: Promise<unknown> = Promise.resolve();
+  const plain: Executor = {
+    query: async (sql, params) => { await active.catch(() => undefined); return run(sql, params); },
+    exec: async sql => { await active.catch(() => undefined); raw.exec(sql); }
+  };
+  return {
+    dialect: "sqlite",
+    ...plain,
+    transaction: fn => {
+      const task = active.catch(() => undefined).then(async () => {
+        raw.exec("BEGIN");
+        try {
+          const out = await fn({ query: async (sql, params) => run(sql, params), exec: async sql => { raw.exec(sql); } });
+          raw.exec("COMMIT");
+          return out;
+        } catch (err) { raw.exec("ROLLBACK"); throw err; }
+      });
+      active = task;
+      return task;
+    }
+  };
+}
+
+async function pgDriver(url: string): Promise<Driver> {
+  const pg = (await import("pg")).default;
+  pg.types.setTypeParser(20, v => Number(v));      // COUNT(*) and other bigints
+  pg.types.setTypeParser(1700, v => Number(v));    // numeric
+  const local = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: Number(process.env.NEXORA_DB_POOL || 3),   // small: each serverless instance keeps its own pool
+    ssl: local || process.env.NEXORA_DB_SSL === "off" ? undefined : { rejectUnauthorized: false }
+  });
+  const exec = (target: { query: (...a: never[]) => Promise<unknown> }): Executor => ({
+    query: async (sql, params) => {
+      const r = await (target as unknown as import("pg").Pool).query(toPgPlaceholders(sql), clean(params));
+      return { rows: fixValues(r.rows as Row[]), changes: r.rowCount ?? 0 };
+    },
+    exec: async sql => { await (target as unknown as import("pg").Pool).query(sql); }
+  });
+  return {
+    dialect: "pg",
+    ...exec(pool as never),
+    transaction: async fn => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const out = await fn(exec(client as never));
+        await client.query("COMMIT");
+        return out;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally { client.release(); }
+    }
+  };
+}
+
+async function pgliteDriver(): Promise<Driver> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const dataDir = process.env.NEXORA_PGLITE_DIR;
+  const lite = dataDir ? new PGlite(dataDir) : new PGlite();
+  const wrap = (t: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; affectedRows?: number }>; exec: (sql: string) => Promise<unknown> }): Executor => ({
+    query: async (sql, params) => {
+      const r = await t.query(toPgPlaceholders(sql), clean(params));
+      return { rows: fixValues(r.rows as Row[]), changes: r.affectedRows ?? 0 };
+    },
+    exec: async sql => { await t.exec(sql); }
+  });
+  return {
+    dialect: "pg",
+    ...wrap(lite as never),
+    transaction: fn => lite.transaction(tx => fn(wrap(tx as never)))
+  };
+}
+
+const MIGRATION_LOCK = 727274;
+
+async function hasColumn(x: Executor, dialect: Dialect, table: string, column: string) {
+  if (dialect === "sqlite") {
+    return (await x.query(`PRAGMA table_info(${table})`, [])).rows.some(c => c.name === column);
+  }
+  return false; // Postgres uses ADD COLUMN IF NOT EXISTS instead
+}
+
+async function addColumn(x: Executor & { dialect?: Dialect }, table: string, column: string, definition: string) {
+  const dialect = x.dialect ?? "sqlite";
+  const def = dialect === "pg" ? definition.replace(/\bBLOB\b/g, "BYTEA") : definition;
+  if (dialect === "pg") { await x.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${def}`); return; }
+  if (!(await hasColumn(x, dialect, table, column))) await x.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+}
+
+async function migrate(driver: Driver) {
+  await driver.transaction(async tx => {
+    const x = Object.assign(tx, { dialect: driver.dialect });
+    if (driver.dialect === "pg") await tx.query("SELECT pg_advisory_xact_lock(?)", [MIGRATION_LOCK]);
+    await x.exec(`
   CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -192,29 +327,30 @@ function migrate(db: Database.Database) {
   );
   `);
 
-  // Additive migrations, safe on databases created by the original MVP.
-  for (const table of ["documents", "agents", "conversations", "workflow_runs"]) {
-    addColumn(db, table, "workspace_id", "TEXT NOT NULL DEFAULT 'default'");
+    // Additive migrations, safe on databases created by the original MVP.
+    for (const table of ["documents", "agents", "conversations", "workflow_runs"]) {
+      await addColumn(x, table, "workspace_id", "TEXT NOT NULL DEFAULT 'default'");
   }
-  addColumn(db, "documents", "file_path", "TEXT");
-  addColumn(db, "documents", "source", "TEXT NOT NULL DEFAULT 'upload'");
-  addColumn(db, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
-  addColumn(db, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
-  addColumn(db, "workflow_runs", "workflow_key", "TEXT");
-  addColumn(db, "workflow_runs", "sources", "TEXT NOT NULL DEFAULT '[]'");
-  addColumn(db, "workflow_runs", "steps", "TEXT NOT NULL DEFAULT '[]'");
-  addColumn(db, "workflow_runs", "duration_ms", "INTEGER");
-  addColumn(db, "workflow_runs", "state", "TEXT NOT NULL DEFAULT '{}'");
-  addColumn(db, "workflow_runs", "created_by", "TEXT");
-  addColumn(db, "documents", "access", "TEXT NOT NULL DEFAULT 'viewer'");
-  addColumn(db, "documents", "external_id", "TEXT");
-  addColumn(db, "documents", "content_hash", "TEXT");
-  addColumn(db, "chunks", "embedding", "BLOB");
-  addColumn(db, "chunks", "embed_model", "TEXT");
-  addColumn(db, "conversations", "user_id", "TEXT");
-  addColumn(db, "agents", "role_hint", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "documents", "file_path", "TEXT");
+  await addColumn(x, "documents", "source", "TEXT NOT NULL DEFAULT 'upload'");
+  await addColumn(x, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
+  await addColumn(x, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(x, "workflow_runs", "workflow_key", "TEXT");
+  await addColumn(x, "workflow_runs", "sources", "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(x, "workflow_runs", "steps", "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(x, "workflow_runs", "duration_ms", "INTEGER");
+  await addColumn(x, "workflow_runs", "state", "TEXT NOT NULL DEFAULT '{}'");
+  await addColumn(x, "workflow_runs", "created_by", "TEXT");
+  await addColumn(x, "documents", "access", "TEXT NOT NULL DEFAULT 'viewer'");
+  await addColumn(x, "documents", "external_id", "TEXT");
+  await addColumn(x, "documents", "content_hash", "TEXT");
+  await addColumn(x, "chunks", "embedding", "BLOB");
+  await addColumn(x, "chunks", "embed_model", "TEXT");
+  await addColumn(x, "conversations", "user_id", "TEXT");
+  await addColumn(x, "agents", "role_hint", "TEXT NOT NULL DEFAULT ''");
 
-  db.exec(`
+
+    await x.exec(`
   CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(document_id);
   CREATE INDEX IF NOT EXISTS idx_chunks_ws ON chunks(workspace_id);
   CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
@@ -224,22 +360,57 @@ function migrate(db: Database.Database) {
   CREATE INDEX IF NOT EXISTS idx_docs_ext ON documents(workspace_id, source, external_id);
   `);
 
-  // Documents uploaded with the original MVP have no chunks yet: index them once.
-  const unindexed = db.prepare(
-    "SELECT id, workspace_id as workspaceId, content FROM documents WHERE id NOT IN (SELECT DISTINCT document_id FROM chunks)"
-  ).all() as { id: string; workspaceId: string; content: string }[];
-  if (unindexed.length) {
-    const insert = db.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)");
-    db.transaction(() => {
-      for (const doc of unindexed) {
-        chunkText(doc.content).forEach((text, idx) => insert.run(`${doc.id}:${idx}`, doc.id, doc.workspaceId, idx, text));
+    // Documents uploaded with the original MVP have no chunks yet: index them once.
+    const unindexed = (await tx.query(
+      normalise("SELECT id, workspace_id as workspaceId, content FROM documents WHERE id NOT IN (SELECT DISTINCT document_id FROM chunks)"), []
+    )).rows as { id: string; workspaceId: string; content: string }[];
+    for (const doc of unindexed) {
+      const parts = chunkText(doc.content);
+      for (let idx = 0; idx < parts.length; idx++) {
+        await tx.query("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)", [`${doc.id}:${idx}`, doc.id, doc.workspaceId, idx, parts[idx]]);
       }
-    })();
-  }
+    }
+  });
 }
 
-const db = globalForDb.__nexoraDb ?? open();
-if (process.env.NODE_ENV !== "production") globalForDb.__nexoraDb = db;
+function build(driver: Driver, ready: Promise<void>): Database {
+  const statement = (target: () => Promise<Executor>, sql: string): Statement => {
+    const text = normalise(sql);
+    const exec = async (params: unknown[]) => (await target()).query(text, params);
+    return {
+      get: async (...p) => (await exec(p)).rows[0],
+      all: async (...p) => (await exec(p)).rows,
+      run: async (...p) => ({ changes: (await exec(p)).changes })
+    };
+  };
+  return {
+    dialect: driver.dialect,
+    prepare: sql => statement(async () => { await ready; return driver; }, sql),
+    transaction: async fn => {
+      await ready;
+      return driver.transaction(tx => fn({ prepare: sql => statement(async () => tx, sql) }));
+    }
+  };
+}
+
+function open(): Database {
+  const url = process.env.DATABASE_URL?.trim();
+  const driverName = process.env.NEXORA_DB_DRIVER?.trim().toLowerCase();
+  const driverPromise = url ? pgDriver(url) : driverName === "pglite" ? pgliteDriver() : sqliteDriver();
+  let resolved: Driver | undefined;
+  const ready = driverPromise.then(async d => { await migrate(d); resolved = d; });
+  ready.catch(() => undefined); // surfaced on the first query instead of crashing at import time
+  const lazy: Driver = {
+    get dialect() { return (resolved?.dialect ?? (url || driverName === "pglite" ? "pg" : "sqlite")) as Dialect; },
+    query: async (sql, params) => { await ready; return resolved!.query(sql, params); },
+    exec: async sql => { await ready; return resolved!.exec(sql); },
+    transaction: async fn => { await ready; return resolved!.transaction(fn); }
+  };
+  return build(lazy, ready);
+}
+
+const globalForDb = globalThis as unknown as { __nexoraDb?: Database };
+const db = globalForDb.__nexoraDb ?? (globalForDb.__nexoraDb = open());
 
 export default db;
 

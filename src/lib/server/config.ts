@@ -5,7 +5,11 @@ import path from "node:path";
  * Central server-side configuration. Secrets are read here and never leave the server.
  * Nothing in this file may be imported by a client component ("server-only" enforces that at build time).
  */
+/** True when running on an online database (e.g. Vercel + Supabase): there is no local disk to keep files on. */
+const hosted = Boolean(process.env.DATABASE_URL?.trim()) || process.env.NEXORA_DB_DRIVER?.trim().toLowerCase() === "pglite";
+
 export const config = {
+  hosted,
   workspaceName: process.env.NEXORA_WORKSPACE_NAME?.trim() || "Acme Workspace",
   dbPath: path.resolve(process.env.NEXORA_DB_PATH || "./data/nexora.sqlite"),
   uploadDir: path.resolve(process.env.NEXORA_UPLOAD_DIR || "./uploads"),

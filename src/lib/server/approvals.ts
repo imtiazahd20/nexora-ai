@@ -8,7 +8,7 @@ import { HttpError } from "@/lib/server/http";
 
 /** Records an admin's decision. Approving a connector action runs it; approving a workflow step lets the run continue. */
 export async function decide(ctx: RequestContext, id: string, decision: "approve" | "reject", note: string) {
-  const approval = getApproval(ctx.workspaceId, id);
+  const approval = (await getApproval(ctx.workspaceId, id));
   if (!approval) throw new HttpError("Approval not found.", 404);
   if (approval.status !== "pending") throw new HttpError("This request was already decided.", 409);
   const payload = approval.payload as { connectorId?: string; actionId?: string; params?: Record<string, string>; runId?: string; stepIndex?: number };
@@ -26,9 +26,9 @@ export async function decide(ctx: RequestContext, id: string, decision: "approve
       throw new HttpError("The action failed. The request is still waiting; try again.", 502);
     }
   }
-  db.prepare("UPDATE approvals SET status = ?, decided_by = ?, decision_note = ?, decided_at = ? WHERE id = ?")
-    .run(decision === "approve" ? "approved" : "rejected", ctx.userId, note, new Date().toISOString(), id);
-  audit(ctx, decision === "approve" ? "approval.approved" : "approval.rejected", approval.title, note);
+  (await db.prepare("UPDATE approvals SET status = ?, decided_by = ?, decision_note = ?, decided_at = ? WHERE id = ?")
+    .run(decision === "approve" ? "approved" : "rejected", ctx.userId, note, new Date().toISOString(), id));
+  (await audit(ctx, decision === "approve" ? "approval.approved" : "approval.rejected", approval.title, note));
 
   let resumed: string | undefined;
   if (approval.sourceType === "workflow_run" && payload.runId !== undefined && payload.stepIndex !== undefined) {
@@ -41,6 +41,6 @@ export async function decide(ctx: RequestContext, id: string, decision: "approve
   return { status: decision === "approve" ? "approved" : "rejected", detail, resumed };
 }
 
-export function pendingCount(workspaceId: string) {
-  return (db.prepare("SELECT COUNT(*) as c FROM approvals WHERE workspace_id = ? AND status = 'pending'").get(workspaceId) as { c: number }).c;
+export async function pendingCount(workspaceId: string) {
+  return ((await db.prepare("SELECT COUNT(*) as c FROM approvals WHERE workspace_id = ? AND status = 'pending'").get(workspaceId)) as { c: number }).c;
 }

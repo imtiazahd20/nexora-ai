@@ -53,8 +53,9 @@ export async function extractText(name: string, buffer: Buffer): Promise<string>
   return text;
 }
 
-/** Stores the original file. Returns the server-side path (never sent to the browser). */
-export async function saveUpload(id: string, originalName: string, buffer: Buffer) {
+/** Stores the original file locally. Returns the server-side path (never sent to the browser), or null when hosted online. */
+export async function saveUpload(id: string, originalName: string, buffer: Buffer): Promise<string | null> {
+  if (config.hosted) return null; // online hosting has no disk: only the extracted text is kept
   await fs.mkdir(config.uploadDir, { recursive: true });
   const safeName = path.basename(originalName).replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
   const filePath = path.join(config.uploadDir, `${id}-${safeName}`);

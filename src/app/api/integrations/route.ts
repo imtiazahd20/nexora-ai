@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const GET = guarded("read", async (_request: NextRequest, ctx) => {
-  return NextResponse.json({ connectors: listConnectors(ctx.workspaceId), log: actionLog(ctx.workspaceId) });
+  return NextResponse.json({ connectors: (await listConnectors(ctx.workspaceId)), log: (await actionLog(ctx.workspaceId)) });
 });
 
 const bodySchema = z.discriminatedUnion("op", [
@@ -28,17 +28,17 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   if (body.op === "request_action") {
     const spec = fieldsFor(body.connectorId, body.actionId);
     if (!spec) return jsonError("Unknown action.");
-    const approval = createApproval({
+    const approval = (await createApproval({
       workspaceId: ctx.workspaceId, kind: "connector_action", title: `${spec.label} · ${body.connectorId}`,
       summary: Object.values(body.params).filter(Boolean).join(" · ").slice(0, 240),
       payload: { connectorId: body.connectorId, actionId: body.actionId, params: body.params },
       sourceType: "manual", sourceId: "", requestedBy: ctx.userId
-    });
-    audit(ctx, "approval.requested", `${body.connectorId}.${body.actionId}`);
+    }));
+    (await audit(ctx, "approval.requested", `${body.connectorId}.${body.actionId}`));
     return NextResponse.json({ approvalId: approval.id }, { status: 202 });
   }
   if (ctx.role !== "admin") return jsonError("Only a workspace admin can connect, sync or disconnect tools.", 403);
-  if (body.op === "connect") { connect(ctx, body.connectorId); return NextResponse.json({ success: true }); }
-  if (body.op === "disconnect") { const removed = disconnect(ctx, body.connectorId); return NextResponse.json({ success: true, removed }); }
+  if (body.op === "connect") { (await connect(ctx, body.connectorId)); return NextResponse.json({ success: true }); }
+  if (body.op === "disconnect") { const removed = (await disconnect(ctx, body.connectorId)); return NextResponse.json({ success: true, removed }); }
   return NextResponse.json(await sync(ctx, body.connectorId));
 });

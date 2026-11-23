@@ -7,12 +7,13 @@ import { audit, guarded } from "@/lib/server/workspace";
 import { HttpError, jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
+export const maxDuration = 60; // seconds; applies to online hosting
 export const dynamic = "force-dynamic";
 
 export const GET = guarded("read", async (_request: NextRequest, ctx) => {
-  const rows = db.prepare(
+  const rows = (await db.prepare(
     "SELECT id, goal, status, plan, trace, output, sources, duration_ms as durationMs, created_at as createdAt FROM orchestration_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 20"
-  ).all(ctx.workspaceId) as Record<string, unknown>[];
+  ).all(ctx.workspaceId)) as Record<string, unknown>[];
   return NextResponse.json(rows.map(r => ({ ...r, plan: parseJsonArray(r.plan), trace: parseJsonArray(r.trace), sources: parseJsonArray(r.sources) })));
 });
 
@@ -30,7 +31,7 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
       const send = (event: object) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       try {
         await runTeam(ctx, parsed.data.goal, (e: TeamEvent) => send(e), parsed.data.agentIds);
-        audit(ctx, "team.run", parsed.data.goal.slice(0, 100));
+        (await audit(ctx, "team.run", parsed.data.goal.slice(0, 100)));
       } catch (error) {
         const teamRun = (error as { teamRun?: unknown }).teamRun;
         console.error("[teams] run failed", error);

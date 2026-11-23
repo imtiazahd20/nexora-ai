@@ -24,17 +24,17 @@ export const GET = guarded("read", async (request: NextRequest, ctx) => {
   const vis = visible(ctx.role);
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
-    const doc = db.prepare(
+    const doc = (await db.prepare(
       `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.created_at as createdAt, substr(d.content, 1, 6000) as preview, length(d.content) as characters
          FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`
-    ).get(id, workspaceId, ...vis.params);
+    ).get(id, workspaceId, ...vis.params));
     return doc ? NextResponse.json(doc) : jsonError("Document not found.", 404);
   }
-  const rows = db.prepare(
+  const rows = (await db.prepare(
     `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.created_at as createdAt,
             (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) as chunks
        FROM documents d WHERE d.workspace_id = ? AND ${vis.sql} ORDER BY d.created_at DESC`
-  ).all(workspaceId, ...vis.params);
+  ).all(workspaceId, ...vis.params));
   return NextResponse.json(rows);
 });
 
@@ -59,14 +59,15 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     const filePath = await saveUpload(id, file.name, buffer);
-    const insertChunk = db.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)");
-    db.transaction(() => {
-      db.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, file_path, source, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'upload', ?, ?)")
+    await db.transaction(async tx => {
+      await tx.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, file_path, source, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'upload', ?, ?)")
         .run(id, workspaceId, file.name.slice(0, 200), mimeType, file.size, content, filePath, access, createdAt);
-      chunks.forEach((text, idx) => insertChunk.run(`${id}:${idx}`, id, workspaceId, idx, text));
-    })();
+      for (let idx = 0; idx < chunks.length; idx++) {
+        await tx.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)").run(`${id}:${idx}`, id, workspaceId, idx, chunks[idx]);
+      }
+    });
     void embedPending(workspaceId).catch(e => console.error("[documents] embedding failed", e instanceof Error ? e.message : e));
-    audit(ctx, "document.uploaded", file.name, access === "viewer" ? "Visible to everyone" : `Restricted to ${access}s`);
+    await audit(ctx, "document.uploaded", file.name, access === "viewer" ? "Visible to everyone" : `Restricted to ${access}s`);
     return NextResponse.json({ id, name: file.name, size: file.size, chunks: chunks.length, createdAt }, { status: 201 });
   } catch (error) {
     if (error instanceof IngestError) return jsonError(error.message, 400);
@@ -79,9 +80,9 @@ export const PATCH = guarded("write", async (request: NextRequest, ctx) => {
   const body = await request.json().catch(() => ({})) as { id?: string; access?: string };
   if (!body.id || !isRole(body.access)) return jsonError("Choose a document and an access level.");
   if (ROLE_RANK[body.access] > ROLE_RANK[ctx.role]) return jsonError("You cannot restrict a document to a role above your own.", 403);
-  const result = db.prepare("UPDATE documents SET access = ? WHERE id = ? AND workspace_id = ?").run(body.access, body.id, ctx.workspaceId);
+  const result = (await db.prepare("UPDATE documents SET access = ? WHERE id = ? AND workspace_id = ?").run(body.access, body.id, ctx.workspaceId));
   if (!result.changes) return jsonError("Document not found.", 404);
-  audit(ctx, "document.access_changed", body.id, `Now: ${body.access}`);
+  (await audit(ctx, "document.access_changed", body.id, `Now: ${body.access}`));
   return NextResponse.json({ success: true });
 });
 
@@ -90,12 +91,12 @@ export const DELETE = guarded("write", async (request: NextRequest, ctx) => {
   const id = request.nextUrl.searchParams.get("id");
   if (!id) return jsonError("Document id is required.");
   const vis = visible(ctx.role);
-  const doc = db.prepare(`SELECT d.name, d.file_path as filePath FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`).get(id, workspaceId, ...vis.params) as { name: string; filePath: string | null } | undefined;
+  const doc = (await db.prepare(`SELECT d.name, d.file_path as filePath FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`).get(id, workspaceId, ...vis.params)) as { name: string; filePath: string | null } | undefined;
   if (!doc) return jsonError("Document not found.", 404);
-  db.prepare("DELETE FROM documents WHERE id = ? AND workspace_id = ?").run(id, workspaceId);
+  (await db.prepare("DELETE FROM documents WHERE id = ? AND workspace_id = ?").run(id, workspaceId));
   // Files uploaded by the original MVP have no stored path; they used the "<id>-<safe name>" pattern.
   const legacyPath = path.join(config.uploadDir, `${id}-${doc.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100)}`);
   await removeUpload(doc.filePath || legacyPath);
-  audit(ctx, "document.deleted", doc.name);
+  (await audit(ctx, "document.deleted", doc.name));
   return NextResponse.json({ success: true });
 });

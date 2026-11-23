@@ -14,11 +14,15 @@ export const STARTER_AGENTS = [
     instructions: "You turn decisions into a concrete plan. Produce a table of actions with owner and due date (write 'Not stated' if unknown — never invent), and name which action could be handled in Jira or Slack." }
 ];
 
-export function ensureStarterAgents(workspaceId: string) {
-  const existing = (db.prepare("SELECT COUNT(*) as c FROM agents WHERE workspace_id = ?").get(workspaceId) as { c: number }).c;
+export async function ensureStarterAgents(workspaceId: string) {
+  const existing = ((await db.prepare("SELECT COUNT(*) as c FROM agents WHERE workspace_id = ?").get(workspaceId)) as { c: number }).c;
   if (existing) return 0;
   const now = new Date().toISOString();
-  const insert = db.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'bot', 1, ?, ?)");
-  db.transaction(() => { for (const a of STARTER_AGENTS) insert.run(randomUUID(), workspaceId, a.name, a.description, a.instructions, now, now); })();
+  await db.transaction(async tx => {
+    for (const a of STARTER_AGENTS) {
+      await tx.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'bot', 1, ?, ?)")
+        .run(randomUUID(), workspaceId, a.name, a.description, a.instructions, now, now);
+    }
+  });
   return STARTER_AGENTS.length;
 }

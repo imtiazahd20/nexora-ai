@@ -57,14 +57,14 @@ export const BUILTIN_TEMPLATES: Builtin[] = [
 
 type CustomRow = { id: string; name: string; description: string; steps: string };
 
-export function listTemplates(workspaceId: string): WorkflowTemplate[] {
-  const custom = (db.prepare("SELECT id, name, description, steps FROM automations WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId) as CustomRow[])
+export async function listTemplates(workspaceId: string): Promise<WorkflowTemplate[]> {
+  const custom = ((await db.prepare("SELECT id, name, description, steps FROM automations WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId)) as CustomRow[])
     .map((r): WorkflowTemplate => ({ key: r.id, name: r.name, description: r.description || "Custom automation", icon: "zap", builtin: false, placeholder: "Describe the task or paste context for this automation…", steps: JSON.parse(r.steps) }));
   return [...BUILTIN_TEMPLATES.map(({ system: _s, ...t }) => t), ...custom];
 }
 
-export function findTemplate(workspaceId: string, key: string) {
-  return listTemplates(workspaceId).find(t => t.key === key);
+export async function findTemplate(workspaceId: string, key: string) {
+  return (await listTemplates(workspaceId)).find(t => t.key === key);
 }
 
 export function render(template: string, vars: { input: string; last: string }) {
@@ -77,32 +77,32 @@ export type RunContext = { workspaceId: string; role: Role; userId: string; user
 
 type RunRow = { id: string; workspace_id: string; workflow_key: string; workflow_name: string; input: string; output: string; steps: string; state: string; created_at: string; status: string };
 
-function saveRun(id: string, patch: { status: string; output: string; steps: WorkflowStep[]; state: RunState; sources: Source[]; durationMs: number }) {
-  db.prepare("UPDATE workflow_runs SET status = ?, output = ?, steps = ?, state = ?, sources = ?, duration_ms = ? WHERE id = ?")
-    .run(patch.status, patch.output, JSON.stringify(patch.steps), JSON.stringify(patch.state), JSON.stringify(patch.sources), patch.durationMs, id);
+async function saveRun(id: string, patch: { status: string; output: string; steps: WorkflowStep[]; state: RunState; sources: Source[]; durationMs: number }) {
+  (await db.prepare("UPDATE workflow_runs SET status = ?, output = ?, steps = ?, state = ?, sources = ?, duration_ms = ? WHERE id = ?")
+    .run(patch.status, patch.output, JSON.stringify(patch.steps), JSON.stringify(patch.state), JSON.stringify(patch.sources), patch.durationMs, id));
 }
 
 /** Checks, before anything runs, that every connector the workflow needs is connected. */
-export function preflight(workspaceId: string, template: WorkflowTemplate) {
+export async function preflight(workspaceId: string, template: WorkflowTemplate) {
   for (const s of template.steps) {
     if (s.type !== "action") continue;
     if (!getDriver(s.connector)) throw new HttpError(`The ${s.connector} connector is not available.`, 409);
-    const connected = db.prepare("SELECT 1 FROM connections WHERE workspace_id = ? AND connector_id = ? AND status = 'connected'").get(workspaceId, s.connector);
+    const connected = (await db.prepare("SELECT 1 FROM connections WHERE workspace_id = ? AND connector_id = ? AND status = 'connected'").get(workspaceId, s.connector));
     if (!connected) throw new HttpError(`This workflow posts to ${s.connector}. Connect it first in Integrations (an admin can do this).`, 409);
   }
 }
 
 export async function runWorkflow(ctx: RunContext, key: string, input: string) {
-  const template = findTemplate(ctx.workspaceId, key);
+  const template = (await findTemplate(ctx.workspaceId, key));
   if (!template) throw new HttpError("Unknown workflow.", 404);
-  preflight(ctx.workspaceId, template);
+  (await preflight(ctx.workspaceId, template));
   const id = randomUUID();
   const steps: WorkflowStep[] = template.steps.map(s => ({ name: s.name || defaultName(s), type: s.type, status: "pending", durationMs: 0 }));
   const state: RunState = { input, last: "", passages: [], sources: [], role: ctx.role, userId: ctx.userId };
-  db.prepare(
+  (await db.prepare(
     `INSERT INTO workflow_runs (id, workspace_id, workflow_key, workflow_name, status, input, output, sources, steps, state, created_by, created_at)
      VALUES (?, ?, ?, ?, 'running', ?, '', '[]', ?, ?, ?, ?)`
-  ).run(id, ctx.workspaceId, template.key, template.name, input, JSON.stringify(steps), JSON.stringify(state), ctx.userId, new Date().toISOString());
+  ).run(id, ctx.workspaceId, template.key, template.name, input, JSON.stringify(steps), JSON.stringify(state), ctx.userId, new Date().toISOString()));
   return execute({ ctx, runId: id, template, steps, state, from: 0, startedAt: Date.now(), baseMs: 0 });
 }
 
@@ -133,11 +133,11 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context }));
         steps[i].detail = `${state.last.length} characters written`;
       } else if (def.type === "approval") {
-        const approval = createApproval({
+        const approval = (await createApproval({
           workspaceId: ctx.workspaceId, kind: "workflow_step", title: `${template.name}: ${def.name || "Review"}`,
           summary: render(def.message, state), payload: { runId, stepIndex: i, preview: state.last.slice(0, 4000) },
           sourceType: "workflow_run", sourceId: runId, requestedBy: ctx.userId
-        });
+        }));
         steps[i].status = "waiting"; steps[i].detail = "Waiting for an admin in the Approvals inbox";
         steps[i].durationMs = Date.now() - t0;
         status = "waiting_approval";
@@ -145,12 +145,12 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         break;
       } else {
         const params = Object.fromEntries(Object.entries(def.params).map(([k, v]) => [k, render(v, state)]));
-        createApproval({
+        (await createApproval({
           workspaceId: ctx.workspaceId, kind: "connector_action", title: `${template.name}: ${def.connector}.${def.action}`,
           summary: Object.values(params).filter(Boolean).join(" · ").slice(0, 240),
           payload: { connectorId: def.connector, actionId: def.action, params, runId, stepIndex: i },
           sourceType: "workflow_run", sourceId: runId, requestedBy: ctx.userId
-        });
+        }));
         steps[i].status = "waiting"; steps[i].detail = `Waiting for an admin to approve the ${def.connector} action`;
         steps[i].durationMs = Date.now() - t0;
         status = "waiting_approval";
@@ -165,10 +165,10 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
       status = "failed"; failure = e;
       break;
     }
-    saveRun(runId, { status: "running", output: state.last, steps, state, sources: state.sources, durationMs: elapsed() });
+    (await saveRun(runId, { status: "running", output: state.last, steps, state, sources: state.sources, durationMs: elapsed() }));
   }
-  saveRun(runId, { status, output: state.last, steps, state, sources: state.sources, durationMs: elapsed() });
-  const row = db.prepare("SELECT created_at as createdAt FROM workflow_runs WHERE id = ?").get(runId) as { createdAt: string };
+  (await saveRun(runId, { status, output: state.last, steps, state, sources: state.sources, durationMs: elapsed() }));
+  const row = (await db.prepare("SELECT created_at as createdAt FROM workflow_runs WHERE id = ?").get(runId)) as { createdAt: string };
   return {
     id: runId, workflowKey: template.key, workflowName: template.name, status, input: state.input, output: state.last,
     sources: state.sources, steps, durationMs: elapsed(), createdAt: row.createdAt, failure
@@ -177,9 +177,9 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
 
 /** Called after a human decides on a step that was waiting. Continues the run or ends it. */
 export async function resumeRun(ctx: RunContext, runId: string, stepIndex: number, outcome: { approved: boolean; detail: string }) {
-  const row = db.prepare("SELECT * FROM workflow_runs WHERE id = ? AND workspace_id = ?").get(runId, ctx.workspaceId) as RunRow | undefined;
+  const row = (await db.prepare("SELECT * FROM workflow_runs WHERE id = ? AND workspace_id = ?").get(runId, ctx.workspaceId)) as RunRow | undefined;
   if (!row || row.status !== "waiting_approval") return null;
-  const template = findTemplate(ctx.workspaceId, row.workflow_key);
+  const template = (await findTemplate(ctx.workspaceId, row.workflow_key));
   if (!template) return null;
   const steps = JSON.parse(row.steps) as WorkflowStep[];
   const state = JSON.parse(row.state) as RunState;
@@ -187,11 +187,11 @@ export async function resumeRun(ctx: RunContext, runId: string, stepIndex: numbe
   if (!outcome.approved) {
     steps[stepIndex].status = "failed";
     for (let j = stepIndex + 1; j < steps.length; j++) steps[j].status = "skipped";
-    saveRun(runId, { status: "rejected", output: state.last, steps, state, sources: state.sources, durationMs: (db.prepare("SELECT duration_ms as d FROM workflow_runs WHERE id = ?").get(runId) as { d: number }).d || 0 });
+    (await saveRun(runId, { status: "rejected", output: state.last, steps, state, sources: state.sources, durationMs: ((await db.prepare("SELECT duration_ms as d FROM workflow_runs WHERE id = ?").get(runId)) as { d: number }).d || 0 }));
     return { status: "rejected" };
   }
   steps[stepIndex].status = "completed";
-  const baseMs = (db.prepare("SELECT duration_ms as d FROM workflow_runs WHERE id = ?").get(runId) as { d: number }).d || 0;
+  const baseMs = ((await db.prepare("SELECT duration_ms as d FROM workflow_runs WHERE id = ?").get(runId)) as { d: number }).d || 0;
   const result = await execute({ ctx: { ...ctx, role: state.role, userId: state.userId }, runId, template, steps, state, from: stepIndex + 1, startedAt: Date.now(), baseMs });
   return { status: result.status };
 }

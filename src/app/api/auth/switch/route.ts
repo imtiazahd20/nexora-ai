@@ -15,9 +15,9 @@ export async function POST(request: NextRequest) {
   if (!ctx) return jsonError("Please sign in to continue.", 401);
   const parsed = await readJson(request, z.object({ workspaceId: z.string().min(1).max(100) }));
   if (!parsed.ok) return parsed.response;
-  const member = db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND workspace_id = ?").get(ctx.userId, parsed.data.workspaceId);
+  const member = (await db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND workspace_id = ?").get(ctx.userId, parsed.data.workspaceId));
   if (!member) return jsonError("You are not a member of that workspace.", 403);
   const token = (await cookies()).get(SESSION_COOKIE)?.value || "";
-  db.prepare("UPDATE sessions SET workspace_id = ? WHERE token_hash = ?").run(parsed.data.workspaceId, crypto.createHash("sha256").update(token).digest("hex"));
+  (await db.prepare("UPDATE sessions SET workspace_id = ? WHERE token_hash = ?").run(parsed.data.workspaceId, crypto.createHash("sha256").update(token).digest("hex")));
   return NextResponse.json({ success: true });
 }

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import db from "@/lib/server/db";
+import { config } from "@/lib/server/config";
 import { HttpError, jsonError } from "@/lib/server/http";
 import { can, type Permission, type Role } from "@/lib/permissions";
 
@@ -30,16 +31,16 @@ export async function createSession(userId: string, workspaceId: string) {
   const token = crypto.randomBytes(32).toString("base64url");
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_DAYS * 86_400_000);
-  db.prepare("INSERT INTO sessions (token_hash, user_id, workspace_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(sha256(token), userId, workspaceId, expires.toISOString(), now.toISOString());
+  (await db.prepare("INSERT INTO sessions (token_hash, user_id, workspace_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(sha256(token), userId, workspaceId, expires.toISOString(), now.toISOString()));
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: false, path: "/", expires });
+  jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: config.hosted /* HTTPS-only when online; plain http is fine on your own computer */, path: "/", expires });
 }
 
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+  if (token) (await db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token)));
   jar.delete(SESSION_COOKIE);
 }
 
@@ -48,14 +49,14 @@ export async function getContext(): Promise<RequestContext | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const row = db.prepare(
+  const row = (await db.prepare(
     `SELECT s.token_hash as tokenHash, s.expires_at as expiresAt, s.workspace_id as workspaceId,
             u.id as userId, u.name as userName, u.email, u.active, m.role
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        JOIN memberships m ON m.user_id = u.id AND m.workspace_id = s.workspace_id
       WHERE s.token_hash = ?`
-  ).get(sha256(token)) as (RequestContext & { tokenHash: string; expiresAt: string; active: number }) | undefined;
+  ).get(sha256(token))) as (RequestContext & { tokenHash: string; expiresAt: string; active: number }) | undefined;
   if (!row || !row.active || new Date(row.expiresAt) < new Date()) return null;
   return { userId: row.userId, userName: row.userName, email: row.email, workspaceId: row.workspaceId, role: row.role };
 }
@@ -84,7 +85,7 @@ export function guarded(permission: Permission, handler: Handler) {
 }
 
 /** Durable audit trail: who did what, when. Visible to admins in Governance. */
-export function audit(ctx: Pick<RequestContext, "workspaceId" | "userId" | "userName">, action: string, target = "", detail = "") {
-  db.prepare("INSERT INTO audit_log (id, workspace_id, user_id, user_name, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(randomUUID(), ctx.workspaceId, ctx.userId, ctx.userName, action, target.slice(0, 200), detail.slice(0, 500), new Date().toISOString());
+export async function audit(ctx: Pick<RequestContext, "workspaceId" | "userId" | "userName">, action: string, target = "", detail = "") {
+  (await db.prepare("INSERT INTO audit_log (id, workspace_id, user_id, user_name, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(randomUUID(), ctx.workspaceId, ctx.userId, ctx.userName, action, target.slice(0, 200), detail.slice(0, 500), new Date().toISOString()));
 }

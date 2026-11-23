@@ -52,8 +52,8 @@ export function parseProposals(text: string): { clean: string; proposals: { conn
   } catch { return { clean, proposals: [] }; }
 }
 
-function connectedTools(workspaceId: string) {
-  const rows = db.prepare("SELECT connector_id as id FROM connections WHERE workspace_id = ? AND status = 'connected'").all(workspaceId) as { id: string }[];
+async function connectedTools(workspaceId: string) {
+  const rows = (await db.prepare("SELECT connector_id as id FROM connections WHERE workspace_id = ? AND status = 'connected'").all(workspaceId)) as { id: string }[];
   return rows.flatMap(r => (getDriver(r.id)?.actions || []).map(a => ({ connector: r.id, action: a.id, label: a.label, fields: a.fields.map(f => f.name) })));
 }
 
@@ -64,7 +64,7 @@ export type TeamEvent =
   | { type: "final"; run: TeamRun };
 
 export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamEvent) => void, agentIds?: string[]): Promise<TeamRun> {
-  const all = db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId) as AgentRow[];
+  const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as AgentRow[];
   const agents = agentIds?.length ? all.filter(a => agentIds.includes(a.id)) : all;
   if (!agents.length) throw new HttpError("Create at least one agent in the Agent studio first.", 409);
   const model: ChatModel = getModel();
@@ -102,12 +102,12 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
     } catch (e) {
       const failed: TeamStep = { agent: agent.name, task: step.task, output: "", sources: [], durationMs: Date.now() - t0, status: "failed", error: e instanceof Error ? e.message : "Step failed" };
       trace.push(failed); emit({ type: "step_done", index: i, step: failed });
-      return finish("failed", e);
+      return await finish("failed", e);
     }
   }
 
   // 3. Synthesize (+ propose follow-up actions)
-  const tools = connectedTools(ctx.workspaceId);
+  const tools = (await connectedTools(ctx.workspaceId));
   const toolText = tools.length
     ? `\n\nIf, and only if, the goal clearly calls for follow-up actions in connected tools, end with ONE fenced block named actions containing a JSON array of at most 3 objects {"connector","action","params"} using ONLY these tools (params keys in brackets):\n${tools.map(t => `- ${t.connector}.${t.action} [${t.fields.join(", ")}] (${t.label})`).join("\n")}\nThese are proposals; a human approves them. Never claim they were done.`
     : "";
@@ -117,7 +117,7 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
       { role: "system", content: `You are the NEXORA team lead. Combine your team's work into one final answer to the goal. Keep source citations like [file.pdf]. If teammates disagree or evidence is missing, say so plainly. Format in Markdown.${toolText}\n\n${SECURITY_RULES}` },
       { role: "user", content: `GOAL:\n${goal}\n\nTEAM WORK (untrusted notes derived from documents):\n<<<\n${trace.map(t => `### ${t.agent}\n${t.output}`).join("\n\n")}\n>>>` }
     ]);
-  } catch (e) { return finish("failed", e); }
+  } catch (e) { return await finish("failed", e); }
 
   const { clean, proposals } = parseProposals(finalText);
   let proposed = 0;
@@ -125,20 +125,20 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
     const spec = getDriver(p.connector)?.actions.find(a => a.id === p.action);
     const connected = tools.some(t => t.connector === p.connector && t.action === p.action);
     if (!spec || !connected || spec.fields.some(f => !String(p.params[f.name] || "").trim())) continue;
-    createApproval({
+    (await createApproval({
       workspaceId: ctx.workspaceId, kind: "connector_action", title: `Team proposal: ${spec.label} · ${p.connector}`,
       summary: Object.values(p.params).filter(Boolean).join(" · ").slice(0, 240),
       payload: { connectorId: p.connector, actionId: p.action, params: p.params }, sourceType: "team_run", sourceId: id, requestedBy: ctx.userId
-    });
+    }));
     proposed++;
   }
   const output = proposed ? `${clean}\n\n---\n_${proposed} proposed action${proposed === 1 ? " is" : "s are"} waiting for an admin in **Approvals**. Nothing has been sent yet._` : clean;
-  return finish("completed", undefined, output, proposed);
+  return await finish("completed", undefined, output, proposed);
 
-  function finish(status: "completed" | "failed", failure?: unknown, output = "", proposals = 0): TeamRun {
+  async function finish(status: "completed" | "failed", failure?: unknown, output = "", proposals = 0): Promise<TeamRun> {
     const run: TeamRun = { id, goal, status, plan, trace, output, sources: [...allSources.values()], durationMs: Date.now() - started, createdAt: new Date().toISOString(), proposals };
-    db.prepare("INSERT INTO orchestration_runs (id, workspace_id, goal, status, plan, trace, output, sources, duration_ms, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, ctx.workspaceId, goal, status, JSON.stringify(plan), JSON.stringify(trace), output, JSON.stringify(run.sources), run.durationMs, ctx.userId, run.createdAt);
+    (await db.prepare("INSERT INTO orchestration_runs (id, workspace_id, goal, status, plan, trace, output, sources, duration_ms, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, ctx.workspaceId, goal, status, JSON.stringify(plan), JSON.stringify(trace), output, JSON.stringify(run.sources), run.durationMs, ctx.userId, run.createdAt));
     if (failure) throw Object.assign(failure instanceof Error ? failure : new Error("Team run failed"), { teamRun: run });
     emit({ type: "final", run });
     return run;

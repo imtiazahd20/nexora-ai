@@ -1,6 +1,6 @@
 # NEXORA AI
 
-An enterprise AI workspace MVP built with Next.js, TypeScript, SQLite and the OpenAI API.
+An enterprise AI workspace MVP built with Next.js, TypeScript, SQLite (local) or Postgres/Supabase (online) and the OpenAI API.
 
 > **Not technical?** Open **[START-HERE.md](START-HERE.md)** — it walks you through launching NEXORA with a double-click.
 
@@ -54,7 +54,7 @@ src/
   lib/server/             server-only modules ("server-only" import enforced)
     config.ts             env/config; aiStatus() is the only AI info sent to the browser
     workspace.ts          request context (workspaceId/user) — the single seam for auth & tenancy
-    db.ts                 SQLite schema + additive migrations; every table has workspace_id
+    db.ts                 database adapter (local SQLite or Postgres via DATABASE_URL) + additive migrations; every table has workspace_id
     ai.ts                 ChatModel provider interface (OpenAI today), grounded prompt builder, friendly errors
     ingest.ts             upload validation + text extraction (unpdf, mammoth)
     retrieval/            chunking + BM25 ranking behind a Retriever interface
@@ -84,4 +84,12 @@ tests/                    vitest
 
 ### Current limitations (important)
 
-This is a local MVP, not a production multi-tenant platform: no login/SSO/RBAC, SQLite storage, keyword (not semantic) search, no live connectors, no external actions, no malware scanning or encryption at rest. Don't upload confidential documents or expose it publicly.
+This is a prototype, not a production-certified platform. It has local-password sign-in, three roles and separate workspaces, but no SSO, no encryption at rest, no malware scanning, no password reset, and the sign-in rate limit is per server instance. Connectors use sample data (no live accounts yet). Search compares every passage in memory (fine for hundreds of documents; move to pgvector for scale). Agent runs happen inside the request (60 s limit online). When hosted online, original upload files are not kept, only their extracted text.
+
+## Running online (Vercel + Supabase)
+
+1. Create a Supabase project and copy its **Transaction pooler** connection string.
+2. In Vercel, import this repository and set these environment variables: `DATABASE_URL` (the string above), `NEXORA_SETUP_CODE` (a long secret phrase; whoever knows it can create the first admin), and `OPENAI_API_KEY`.
+3. Deploy, open the site, and create the admin account with the setup code.
+
+NEXORA creates its own tables on first start. Locally, leave `DATABASE_URL` empty and it uses a SQLite file. Run the tests on Postgres too with `NEXORA_TEST_DB=pglite npm test`.

@@ -19,11 +19,11 @@ const updateSchema = z.object({ id: z.string().trim().min(1, "Agent id is requir
 
 export const GET = guarded("read", async (_request: NextRequest, ctx) => {
   const { workspaceId } = ctx;
-  const rows = db.prepare(
+  const rows = (await db.prepare(
     `SELECT a.id, a.name, a.description, a.instructions, a.use_knowledge as useKnowledge, a.created_at as createdAt, a.updated_at as updatedAt,
             (SELECT COUNT(*) FROM agent_runs r WHERE r.agent_id = a.id) as runs
        FROM agents a WHERE a.workspace_id = ? ORDER BY a.updated_at DESC`
-  ).all(workspaceId) as Record<string, unknown>[];
+  ).all(workspaceId)) as Record<string, unknown>[];
   return NextResponse.json(rows.map(r => ({ ...r, useKnowledge: Boolean(r.useKnowledge) })));
 });
 
@@ -34,9 +34,9 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
   const { name, description, instructions, useKnowledge } = parsed.data;
   const id = randomUUID();
   const now = new Date().toISOString();
-  db.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'bot', ?, ?, ?)")
-    .run(id, workspaceId, name, description, instructions, useKnowledge ? 1 : 0, now, now);
-  audit(ctx, "agent.created", name);
+  (await db.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'bot', ?, ?, ?)")
+    .run(id, workspaceId, name, description, instructions, useKnowledge ? 1 : 0, now, now));
+  (await audit(ctx, "agent.created", name));
   return NextResponse.json({ id, name, description, instructions, useKnowledge, createdAt: now, updatedAt: now, runs: 0 }, { status: 201 });
 });
 
@@ -45,10 +45,10 @@ export const PUT = guarded("write", async (request: NextRequest, ctx) => {
   const parsed = await readJson(request, updateSchema);
   if (!parsed.ok) return parsed.response;
   const { id, name, description, instructions, useKnowledge } = parsed.data;
-  const result = db.prepare("UPDATE agents SET name = ?, description = ?, instructions = ?, use_knowledge = ?, updated_at = ? WHERE id = ? AND workspace_id = ?")
-    .run(name, description, instructions, useKnowledge ? 1 : 0, new Date().toISOString(), id, workspaceId);
+  const result = (await db.prepare("UPDATE agents SET name = ?, description = ?, instructions = ?, use_knowledge = ?, updated_at = ? WHERE id = ? AND workspace_id = ?")
+    .run(name, description, instructions, useKnowledge ? 1 : 0, new Date().toISOString(), id, workspaceId));
   if (!result.changes) return jsonError("Agent not found.", 404);
-  audit(ctx, "agent.updated", name);
+  (await audit(ctx, "agent.updated", name));
   return NextResponse.json({ success: true });
 });
 
@@ -56,8 +56,8 @@ export const DELETE = guarded("write", async (request: NextRequest, ctx) => {
   const { workspaceId } = ctx;
   const id = request.nextUrl.searchParams.get("id");
   if (!id) return jsonError("Agent id is required.");
-  const result = db.prepare("DELETE FROM agents WHERE id = ? AND workspace_id = ?").run(id, workspaceId);
+  const result = (await db.prepare("DELETE FROM agents WHERE id = ? AND workspace_id = ?").run(id, workspaceId));
   if (!result.changes) return jsonError("Agent not found.", 404);
-  audit(ctx, "agent.deleted", id);
+  (await audit(ctx, "agent.deleted", id));
   return NextResponse.json({ success: true });
 });

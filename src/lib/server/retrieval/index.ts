@@ -27,31 +27,34 @@ function allowedAccess(role: Role) {
 
 /** Embeds any passages that do not yet have an embedding from the current embedder. Safe to call often. */
 export async function embedPending(workspaceId: string, max = 2000, embedder: Embedder = getEmbedder()): Promise<{ embedded: number; model: string }> {
-  const rows = db.prepare(
+  const rows = (await db.prepare(
     "SELECT id, text FROM chunks WHERE workspace_id = ? AND (embed_model IS NULL OR embed_model != ?) LIMIT ?"
-  ).all(workspaceId, embedder.id, max) as { id: string; text: string }[];
+  ).all(workspaceId, embedder.id, max)) as { id: string; text: string }[];
   if (!rows.length) return { embedded: 0, model: embedder.id };
   const vectors = await embedder.embed(rows.map(r => r.text));
-  const update = db.prepare("UPDATE chunks SET embedding = ?, embed_model = ? WHERE id = ?");
-  db.transaction(() => rows.forEach((r, i) => update.run(toBuffer(vectors[i]), embedder.id, r.id)))();
+  await db.transaction(async tx => {
+    for (let i = 0; i < rows.length; i++) {
+      await tx.prepare("UPDATE chunks SET embedding = ?, embed_model = ? WHERE id = ?").run(toBuffer(vectors[i]), embedder.id, rows[i].id);
+    }
+  });
   return { embedded: rows.length, model: embedder.id };
 }
 
-export function searchStatus(workspaceId: string) {
+export async function searchStatus(workspaceId: string) {
   const info = embeddingInfo();
-  const total = (db.prepare("SELECT COUNT(*) as c FROM chunks WHERE workspace_id = ?").get(workspaceId) as { c: number }).c;
-  const ready = (db.prepare("SELECT COUNT(*) as c FROM chunks WHERE workspace_id = ? AND embed_model = ?").get(workspaceId, info.id) as { c: number }).c;
+  const total = ((await db.prepare("SELECT COUNT(*) as c FROM chunks WHERE workspace_id = ?").get(workspaceId)) as { c: number }).c;
+  const ready = ((await db.prepare("SELECT COUNT(*) as c FROM chunks WHERE workspace_id = ? AND embed_model = ?").get(workspaceId, info.id)) as { c: number }).c;
   return { model: info.id, kind: info.kind, passages: total, embedded: ready };
 }
 
 class HybridRetriever implements Retriever {
   async search({ workspaceId, role, query, limit = 5 }: { workspaceId: string; role: Role; query: string; limit?: number }) {
     const access = allowedAccess(role);
-    const rows = db.prepare(
+    const rows = (await db.prepare(
       `SELECT c.id as chunkId, c.document_id as documentId, d.name as documentName, c.text, c.embedding, c.embed_model as embedModel
          FROM chunks c JOIN documents d ON d.id = c.document_id
         WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})`
-    ).all(workspaceId, ...access) as Row[];
+    ).all(workspaceId, ...access)) as Row[];
     if (!rows.length) return [];
 
     const wide = { limit: 40, perDocument: 40, minRelativeScore: 0.12 };
@@ -60,10 +63,10 @@ class HybridRetriever implements Retriever {
     let meaning: (Row & { score: number })[] = [];
     const semantic = async (embedder: Embedder) => {
       if (rows.some(r => r.embedModel !== embedder.id)) await embedPending(workspaceId, 2000, embedder);
-      const fresh = db.prepare(
+      const fresh = (await db.prepare(
         `SELECT c.id as chunkId, c.embedding, c.embed_model as embedModel FROM chunks c JOIN documents d ON d.id = c.document_id
           WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})`
-      ).all(workspaceId, ...access) as { chunkId: string; embedding: Buffer | null; embedModel: string | null }[];
+      ).all(workspaceId, ...access)) as { chunkId: string; embedding: Buffer | null; embedModel: string | null }[];
       const vec = new Map(fresh.filter(f => f.embedding && f.embedModel === embedder.id).map(f => [f.chunkId, fromBuffer(f.embedding!)]));
       const [q] = await embedder.embed([query]);
       const minCos = embedder.id.startsWith("openai") ? 0.25 : 0.14;

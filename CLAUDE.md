@@ -13,7 +13,7 @@ Build a secure, modular enterprise AI workspace with:
 ## Stack
 - Next.js App Router + React + TypeScript
 - Server-side API routes
-- SQLite via better-sqlite3 for local MVP persistence
+- SQLite via better-sqlite3 locally; Postgres (Supabase) when `DATABASE_URL` is set
 - OpenAI SDK on the server; provider key is never sent to the browser
 - PDF, DOCX, TXT and Markdown ingestion
 
@@ -33,7 +33,7 @@ Build a secure, modular enterprise AI workspace with:
 - `src/lib/types.ts`: shared types; `src/lib/client/api.ts`: browser fetch helpers
 - `src/lib/server/*` (all `import "server-only"`):
   - `config.ts` env + `aiStatus()`; `workspace.ts` request context (auth/tenancy seam)
-  - `db.ts` SQLite schema + additive migrations (every table has `workspace_id`)
+  - `db.ts` async database adapter (SQLite / Postgres via `pg` / in-process PGlite for tests) + additive migrations (every table has `workspace_id`). Write SQL with `?` placeholders and `await db.prepare(sql).get/all/run`; use `await db.transaction(async tx => ...)` and `tx.prepare` inside it. Quote nothing special: camelCase aliases are auto-quoted. Use `ON CONFLICT DO NOTHING`, never `INSERT OR IGNORE`.
   - `ai.ts` `ChatModel` provider, `buildMessages` (grounding + injection rules), `friendlyAiError`
   - `ingest.ts` upload validation + extraction (unpdf for PDF, mammoth for DOCX)
   - `retrieval/` `chunking.ts`, `lexical.ts` (BM25), `index.ts` (`Retriever` interface)
@@ -60,7 +60,7 @@ Build a secure, modular enterprise AI workspace with:
 - Workflows: `workflows.ts` engine with step types retrieve / ai / approval / action; pauses at approval (`waiting_approval`) and `resumeRun` continues. Custom automations in `automations` table.
 - Teams: `orchestrator.ts` (planner → agents → synthesis → proposed actions); streamed from `/api/teams`.
 - Route files may only export HTTP handlers/config (Next.js rule): put shared code in `lib/server`.
-- Tests: `tests/platform.test.ts` runs against a throwaway SQLite DB (isolation, permissions, sync, approvals).
+- Tests: `tests/platform.test.ts` runs against a throwaway SQLite DB (or Postgres with `NEXORA_TEST_DB=pglite`) (isolation, permissions, sync, approvals).
 
 ## Current boundaries
 - Local SQLite app with local-password sign-in, roles and separate workspaces (no SSO, no encryption at rest).

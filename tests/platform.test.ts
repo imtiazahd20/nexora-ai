@@ -6,6 +6,7 @@ import path from "node:path";
 /** End-to-end tests against a throwaway SQLite database: isolation, permissions, connectors, approvals. */
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexora-test-"));
 process.env.NEXORA_DB_PATH = path.join(dir, "test.sqlite");
+if (process.env.NEXORA_TEST_DB === "pglite") process.env.NEXORA_DB_DRIVER = "pglite"; // run the same tests on Postgres: NEXORA_TEST_DB=pglite npm test
 process.env.NEXORA_UPLOAD_DIR = path.join(dir, "uploads");
 process.env.OPENAI_API_KEY = "";
 process.env.NEXORA_EMBEDDINGS = "local";
@@ -25,10 +26,11 @@ const admin = { userId: "u-admin", userName: "Ada Admin", email: "ada@x.test", w
 const viewer = { ...admin, userId: "u-view", userName: "Vic Viewer", role: "viewer" as const };
 const other = { ...admin, workspaceId: "ws-b", userId: "u-b", userName: "Bea" };
 
-function addDoc(ws: string, id: string, name: string, text: string, access: string) {
-  m.db.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, source, access, created_at) VALUES (?, ?, ?, 'text/plain', ?, ?, 'upload', ?, ?)")
-    .run(id, ws, name, text.length, text, access, new Date().toISOString());
-  m.chunking.chunkText(text).forEach((t, i) => m.db.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)").run(`${id}:${i}`, id, ws, i, t));
+async function addDoc(ws: string, id: string, name: string, text: string, access: string) {
+  (await m.db.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, source, access, created_at) VALUES (?, ?, ?, 'text/plain', ?, ?, 'upload', ?, ?)")
+    .run(id, ws, name, text.length, text, access, new Date().toISOString()));
+  const parts = m.chunking.chunkText(text);
+  for (let i = 0; i < parts.length; i++) await m.db.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)").run(`${id}:${i}`, id, ws, i, parts[i]);
 }
 
 beforeAll(async () => {
@@ -42,11 +44,11 @@ beforeAll(async () => {
     orch: await import("@/lib/server/orchestrator"),
     chunking: await import("@/lib/server/retrieval/chunking")
   };
-  for (const [id, name] of [["ws-a", "A"], ["ws-b", "B"]]) m.db.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)").run(id, name, new Date().toISOString());
-  for (const u of [admin, viewer, other]) m.db.prepare("INSERT OR IGNORE INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, 'x', ?)").run(u.userId, `${u.userId}@x.test`, u.userName, new Date().toISOString());
-  addDoc("ws-a", "d1", "travel.txt", "The hotel limit is 180 USD per night for business travel.", "viewer");
-  addDoc("ws-a", "d2", "salaries.txt", "Confidential salary bands: the hotel manager earns 90000 per year.", "admin");
-  addDoc("ws-b", "d3", "other-company.txt", "The hotel limit at the other company is 999 USD per night.", "viewer");
+  for (const [id, name] of [["ws-a", "A"], ["ws-b", "B"]]) await m.db.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)").run(id, name, new Date().toISOString());
+  for (const u of [admin, viewer, other]) await m.db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, 'x', ?) ON CONFLICT DO NOTHING").run(u.userId, `${u.userId}@x.test`, u.userName, new Date().toISOString());
+  await addDoc("ws-a", "d1", "travel.txt", "The hotel limit is 180 USD per night for business travel.", "viewer");
+  await addDoc("ws-a", "d2", "salaries.txt", "Confidential salary bands: the hotel manager earns 90000 per year.", "admin");
+  await addDoc("ws-b", "d3", "other-company.txt", "The hotel limit at the other company is 999 USD per night.", "viewer");
 });
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -65,7 +67,7 @@ describe("workspace isolation and permission-aware search", () => {
     expect(a.some(h => h.documentId === "d2")).toBe(true);
   });
   it("finds the right passage by meaning when no words overlap", async () => {
-    addDoc("ws-a", "d4", "lodging.txt", "Accommodation spending is capped each evening at a fixed amount.", "viewer");
+    await addDoc("ws-a", "d4", "lodging.txt", "Accommodation spending is capped each evening at a fixed amount.", "viewer");
     const hits = await m.retrieval.retriever.search({ workspaceId: "ws-a", role: "viewer", query: "hotel budget" });
     expect(hits.some(h => h.documentId === "d4")).toBe(true);
     expect(hits.find(h => h.documentId === "d4")?.via).toBe("meaning");
@@ -77,12 +79,12 @@ describe("connectors (sandbox)", () => {
     await expect(m.connectors.sync(admin, "jira")).rejects.toThrow(/Connect this tool first/);
   });
   it("syncs sample data with access levels, and a second sync changes nothing", async () => {
-    m.connectors.connect(admin, "sap");
+    await m.connectors.connect(admin, "sap");
     const first = await m.connectors.sync(admin, "sap");
     expect(first.added).toBe(3);
     const again = await m.connectors.sync(admin, "sap");
     expect(again).toMatchObject({ added: 0, updated: 0, removed: 0 });
-    const budget = m.db.prepare("SELECT access FROM documents WHERE workspace_id = 'ws-a' AND source = 'sap' LIMIT 1").get() as { access: string };
+    const budget = (await m.db.prepare("SELECT access FROM documents WHERE workspace_id = 'ws-a' AND source = 'sap' LIMIT 1").get()) as { access: string };
     expect(budget.access).toBe("admin");
     const asViewer = await m.retrieval.retriever.search({ workspaceId: "ws-a", role: "viewer", query: "FY2026 budget unallocated IT" });
     expect(asViewer.some(h => /SAP/.test(h.documentName))).toBe(false);
@@ -91,11 +93,11 @@ describe("connectors (sandbox)", () => {
   });
   it("keeps connections per workspace and removes knowledge on disconnect", async () => {
     await expect(m.connectors.sync(other, "sap")).rejects.toThrow();
-    expect(m.connectors.disconnect(admin, "sap")).toBe(3);
-    expect(m.db.prepare("SELECT COUNT(*) as c FROM documents WHERE source = 'sap'").get()).toEqual({ c: 0 });
+    expect(await m.connectors.disconnect(admin, "sap")).toBe(3);
+    expect((await m.db.prepare("SELECT COUNT(*) as c FROM documents WHERE source = 'sap'").get())).toEqual({ c: 0 });
   });
   it("rejects actions with missing fields", async () => {
-    m.connectors.connect(admin, "jira");
+    await m.connectors.connect(admin, "jira");
     await expect(m.connectors.executeAction(admin, { connectorId: "jira", actionId: "create_issue", params: { project: "NEX" } })).rejects.toThrow(/Fill in/);
   });
 });
@@ -106,63 +108,63 @@ describe("approvals and workflows", () => {
     { type: "approval" as const, name: "Check it", message: "Review {{input}}" },
     { type: "action" as const, connector: "slack", action: "post_message", params: { channel: "#x", message: "Update: {{input}}" } }
   ];
-  function automation(id: string) {
-    m.db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, created_at, updated_at) VALUES (?, 'ws-a', 'Test flow', '', ?, ?, ?)")
+  async function automation(id: string) {
+    await m.db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, created_at, updated_at) VALUES (?, 'ws-a', 'Test flow', '', ?, ?, ?)")
       .run(id, JSON.stringify(steps), new Date().toISOString(), new Date().toISOString());
   }
 
   it("refuses to start when a needed tool is not connected", async () => {
-    automation("auto-1");
+    await automation("auto-1");
     await expect(m.workflows.runWorkflow(admin, "auto-1", "hotel")).rejects.toThrow(/Connect it first/);
   });
 
   it("pauses at approval, resumes on approve, and runs the action only after approval", async () => {
-    m.connectors.connect(admin, "slack");
+    await m.connectors.connect(admin, "slack");
     const run = await m.workflows.runWorkflow(admin, "auto-1", "hotel limits");
     expect(run.status).toBe("waiting_approval");
     expect(run.steps.map(s => s.status)).toEqual(["completed", "waiting", "pending"]);
-    expect(m.db.prepare("SELECT COUNT(*) as c FROM connector_actions WHERE connector_id = 'slack'").get()).toEqual({ c: 0 });
+    expect((await m.db.prepare("SELECT COUNT(*) as c FROM connector_actions WHERE connector_id = 'slack'").get())).toEqual({ c: 0 });
 
-    const first = m.store.listApprovals("ws-a").find(a => a.sourceId === run.id && a.status === "pending")!;
+    const first = (await m.store.listApprovals("ws-a")).find(a => a.sourceId === run.id && a.status === "pending")!;
     expect(first.kind).toBe("workflow_step");
     const r1 = await m.approvals.decide(admin, first.id, "approve", "ok");
     expect(r1.resumed).toBe("waiting_approval");
-    expect(m.db.prepare("SELECT COUNT(*) as c FROM connector_actions WHERE connector_id = 'slack'").get()).toEqual({ c: 0 });
+    expect((await m.db.prepare("SELECT COUNT(*) as c FROM connector_actions WHERE connector_id = 'slack'").get())).toEqual({ c: 0 });
 
-    const second = m.store.listApprovals("ws-a").find(a => a.sourceId === run.id && a.status === "pending")!;
+    const second = (await m.store.listApprovals("ws-a")).find(a => a.sourceId === run.id && a.status === "pending")!;
     expect(second.kind).toBe("connector_action");
     expect((second.payload as { params: Record<string, string> }).params.message).toBe("Update: hotel limits");
     const r2 = await m.approvals.decide(admin, second.id, "approve", "");
     expect(r2.resumed).toBe("completed");
-    const logged = m.db.prepare("SELECT mode FROM connector_actions WHERE connector_id = 'slack'").all() as { mode: string }[];
+    const logged = (await m.db.prepare("SELECT mode FROM connector_actions WHERE connector_id = 'slack'").all()) as { mode: string }[];
     expect(logged).toEqual([{ mode: "sandbox" }]);
-    const row = m.db.prepare("SELECT status FROM workflow_runs WHERE id = ?").get(run.id) as { status: string };
+    const row = (await m.db.prepare("SELECT status FROM workflow_runs WHERE id = ?").get(run.id)) as { status: string };
     expect(row.status).toBe("completed");
   });
 
   it("stops the run and runs nothing when an approval is rejected", async () => {
-    const before = (m.db.prepare("SELECT COUNT(*) as c FROM connector_actions").get() as { c: number }).c;
+    const before = ((await m.db.prepare("SELECT COUNT(*) as c FROM connector_actions").get()) as { c: number }).c;
     const run = await m.workflows.runWorkflow(admin, "auto-1", "second try");
-    const a = m.store.listApprovals("ws-a").find(x => x.sourceId === run.id && x.status === "pending")!;
+    const a = (await m.store.listApprovals("ws-a")).find(x => x.sourceId === run.id && x.status === "pending")!;
     const r = await m.approvals.decide(admin, a.id, "reject", "not now");
     expect(r.resumed).toBe("rejected");
-    const row = m.db.prepare("SELECT status, steps FROM workflow_runs WHERE id = ?").get(run.id) as { status: string; steps: string };
+    const row = (await m.db.prepare("SELECT status, steps FROM workflow_runs WHERE id = ?").get(run.id)) as { status: string; steps: string };
     expect(row.status).toBe("rejected");
     expect((JSON.parse(row.steps) as { status: string }[]).map(s => s.status)).toEqual(["completed", "failed", "skipped"]);
-    expect((m.db.prepare("SELECT COUNT(*) as c FROM connector_actions").get() as { c: number }).c).toBe(before);
+    expect(((await m.db.prepare("SELECT COUNT(*) as c FROM connector_actions").get()) as { c: number }).c).toBe(before);
   });
 
   it("cannot decide an approval twice or from another workspace", async () => {
     const run = await m.workflows.runWorkflow(admin, "auto-1", "third");
-    const a = m.store.listApprovals("ws-a").find(x => x.sourceId === run.id && x.status === "pending")!;
+    const a = (await m.store.listApprovals("ws-a")).find(x => x.sourceId === run.id && x.status === "pending")!;
     await expect(m.approvals.decide(other, a.id, "approve", "")).rejects.toThrow(/not found/i);
     await m.approvals.decide(admin, a.id, "reject", "");
     await expect(m.approvals.decide(admin, a.id, "approve", "")).rejects.toThrow(/already decided/);
   });
 
-  it("includes built-in templates plus workspace automations, scoped per workspace", () => {
-    const a = m.workflows.listTemplates("ws-a").map(t => t.key);
-    const b = m.workflows.listTemplates("ws-b").map(t => t.key);
+  it("includes built-in templates plus workspace automations, scoped per workspace", async () => {
+    const a = (await m.workflows.listTemplates("ws-a")).map(t => t.key);
+    const b = (await m.workflows.listTemplates("ws-b")).map(t => t.key);
     expect(a).toContain("risk-to-jira"); expect(a).toContain("auto-1");
     expect(b).not.toContain("auto-1");
   });

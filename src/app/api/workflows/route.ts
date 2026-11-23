@@ -7,6 +7,7 @@ import { audit, guarded } from "@/lib/server/workspace";
 import { HttpError, jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
+export const maxDuration = 60; // seconds; applies to online hosting
 export const dynamic = "force-dynamic";
 
 const runSchema = z.object({
@@ -15,11 +16,11 @@ const runSchema = z.object({
 });
 
 export const GET = guarded("read", async (_request: NextRequest, ctx) => {
-  const runs = (db.prepare(
+  const runs = ((await db.prepare(
     `SELECT id, workflow_key as workflowKey, workflow_name as workflowName, status, input, output, sources, steps, duration_ms as durationMs, created_at as createdAt
        FROM workflow_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 30`
-  ).all(ctx.workspaceId) as Record<string, unknown>[]).map(r => ({ ...r, sources: parseJsonArray(r.sources), steps: parseJsonArray(r.steps) }));
-  return NextResponse.json({ templates: listTemplates(ctx.workspaceId), runs });
+  ).all(ctx.workspaceId)) as Record<string, unknown>[]).map(r => ({ ...r, sources: parseJsonArray(r.sources), steps: parseJsonArray(r.steps) }));
+  return NextResponse.json({ templates: (await listTemplates(ctx.workspaceId)), runs });
 });
 
 export const POST = guarded("run", async (request: NextRequest, ctx) => {
@@ -27,7 +28,7 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   if (!parsed.ok) return parsed.response;
   try {
     const { failure, ...run } = await runWorkflow(ctx, parsed.data.workflow, parsed.data.input);
-    audit(ctx, "workflow.run", run.workflowName, `${run.status}`);
+    (await audit(ctx, "workflow.run", run.workflowName, `${run.status}`));
     if (failure) {
       console.error("[workflows] run failed", failure);
       const f = friendlyAiError(failure);
