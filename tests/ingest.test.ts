@@ -22,6 +22,14 @@ describe("extractText", () => {
   it("reads PDF files", async () => {
     expect(await extractText("security-handbook.pdf", fixture("security-handbook.pdf"))).toContain("rotated every 90 days");
   });
+  it("reads Excel (.xlsx) files, every sheet", async () => {
+    const text = await extractText("sample.xlsx", fixture("sample.xlsx"));
+    expect(text).toContain("Sheet: Budget");
+    expect(text).toContain("Laptop | 1200 | 2026-12-01");
+    expect(text).toContain("Sheet: Notes");
+    expect(text).toContain("Remote work allowed two days per week");
+    expect(validateUpload("sample.xlsx", 10).mimeType).toContain("spreadsheetml");
+  });
   it("reads Word (.docx) files", async () => {
     expect(await extractText("travel-policy.docx", fixture("travel-policy.docx"))).toContain("Hotel limit is 180 USD");
   });

@@ -2,7 +2,7 @@
 export type Source = { id: string; name: string };
 
 export type DocumentSummary = {
-  id: string; name: string; mimeType: string; size: number; createdAt: string; chunks: number; source: string; access: "viewer" | "editor" | "admin";
+  id: string; name: string; mimeType: string; size: number; createdAt: string; chunks: number; source: string; access: "viewer" | "editor" | "admin"; folder?: string;
 };
 
 export type Agent = {
@@ -53,6 +53,8 @@ export type SessionInfo = {
 
 export type AiStatus = { configured: boolean; model: string; provider: string };
 
+export type Usage = { days: number; chats: string[]; agentRuns: string[]; teamRuns: string[]; workflowRuns: string[]; uploads: string[] };
+
 export type Stats = {
   workspace: string; documents: number; chunks: number; agents: number; agentRuns: number; workflows: number; conversations: number;
   teamRuns: number; connections: number; pendingApprovals: number;
@@ -60,6 +62,7 @@ export type Stats = {
   latestDocs: { id: string; name: string; createdAt: string }[];
   latestRuns: { id: string; name: string; status: string; createdAt: string }[];
   ai: AiStatus;
+  usage?: Usage;
 };
 
 export type ConnectorStatus = "planned" | "available" | "connected";

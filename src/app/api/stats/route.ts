@@ -14,7 +14,18 @@ export const GET = guarded("read", async (_request, ctx) => {
   const inList = allowed.map(() => "?").join(",");
   const one = async (sql: string, ...params: unknown[]) => ((await db.prepare(sql).get(workspaceId, ...params)) as { count: number }).count;
   const ws = (await db.prepare("SELECT name FROM workspaces WHERE id = ?").get(workspaceId)) as { name: string } | undefined;
+  const since = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  const times = async (sql: string, ...params: unknown[]) => ((await db.prepare(sql).all(workspaceId, since, ...params)) as { t: string }[]).map(r => r.t);
+  const usage = {
+    days: 30,
+    chats: await times("SELECT m.created_at as t FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.workspace_id = ? AND m.created_at >= ? AND m.role = 'user' ORDER BY m.created_at DESC LIMIT 5000"),
+    agentRuns: await times("SELECT created_at as t FROM agent_runs WHERE workspace_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 5000"),
+    teamRuns: await times("SELECT created_at as t FROM orchestration_runs WHERE workspace_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 5000"),
+    workflowRuns: await times("SELECT created_at as t FROM workflow_runs WHERE workspace_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 5000"),
+    uploads: await times(`SELECT created_at as t FROM documents WHERE workspace_id = ? AND created_at >= ? AND access IN (${inList}) ORDER BY created_at DESC LIMIT 5000`, ...allowed)
+  };
   return NextResponse.json({
+    usage,
     workspace: ws?.name || "Workspace",
     documents: await one(`SELECT COUNT(*) as count FROM documents WHERE workspace_id = ? AND access IN (${inList})`, ...allowed),
     chunks: await one(`SELECT COUNT(*) as count FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.workspace_id = ? AND d.access IN (${inList})`, ...allowed),

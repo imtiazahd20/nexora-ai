@@ -1,9 +1,60 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { ArrowUpRight, Check, FileText, Library, MessageSquare, Plus, Upload, Users, Workflow, X } from "lucide-react";
 import { prettyDate } from "@/lib/client/api";
 import { CurlyArrow, Empty, Feature, Smiley, Sticker } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import type { Usage } from "@/lib/types";
+
+const KINDS: { key: keyof Omit<Usage, "days">; label: string }[] = [
+  { key: "chats", label: "Questions asked" }, { key: "agentRuns", label: "Agent runs" }, { key: "teamRuns", label: "Team runs" },
+  { key: "workflowRuns", label: "Workflow runs" }, { key: "uploads", label: "Documents added" }
+];
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+/** Basic usage dashboard: activity counts for the last 7 or 30 days, bucketed by the viewer's local day. */
+function UsagePanel({ usage }: { usage?: Usage }) {
+  const [range, setRange] = useState<7 | 30>(7);
+  const data = useMemo(() => {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Array.from({ length: range }, (_, i) => { const d = new Date(today); d.setDate(d.getDate() - (range - 1 - i)); return d; });
+    const index = new Map(days.map((d, i) => [dayKey(d), i]));
+    const perDay = days.map(() => 0);
+    const totals: Record<string, number> = {};
+    for (const k of KINDS) {
+      totals[k.key] = 0;
+      for (const t of usage?.[k.key] || []) {
+        const i = index.get(dayKey(new Date(t)));
+        if (i !== undefined) { perDay[i]++; totals[k.key]++; }
+      }
+    }
+    return { days, perDay, totals, max: Math.max(1, ...perDay), sum: perDay.reduce((a, b) => a + b, 0) };
+  }, [usage, range]);
+  return (
+    <div className="panel usage-panel">
+      <div className="panel-head">
+        <div><h3>Usage</h3><p>{data.sum} action{data.sum === 1 ? "" : "s"} in the last {range} days</p></div>
+        <div className="seg" role="group" aria-label="Usage range">
+          {([7, 30] as const).map(r => <button key={r} className={range === r ? "on" : ""} onClick={() => setRange(r)}>{r} days</button>)}
+        </div>
+      </div>
+      <div className="usage-body">
+        <div className="usage-tiles">
+          {KINDS.map(k => <div className="usage-tile" key={k.key}><strong>{data.totals[k.key]}</strong><span>{k.label}</span></div>)}
+        </div>
+        <div className="usage-bars" role="img" aria-label={`Daily activity for the last ${range} days`}>
+          {data.days.map((d, i) => (
+            <div className="usage-col" key={i} title={`${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${data.perDay[i]}`}>
+              <div className="usage-bar" style={{ height: `${Math.max(data.perDay[i] ? 8 : 2, (data.perDay[i] / data.max) * 100)}%` }} />
+              {(range === 7 || i % 5 === 0) && <small>{d.toLocaleDateString(undefined, range === 7 ? { weekday: "short" } : { month: "short", day: "numeric" })}</small>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Overview({ ctx }: { ctx: AppContext }) {
   const { stats, go } = ctx;
@@ -49,6 +100,8 @@ export default function Overview({ ctx }: { ctx: AppContext }) {
         <Feature color="yellow" icon={<Users />} title="Agent teams" text="Give one goal; a team of agents splits it, collaborates and answers." action="Run a team" onClick={() => go("teams")} />
         <Feature color="lime" icon={<Workflow />} title="Workflow lab" text="Automations that search, write, ask for approval and act in your tools." action="Run a workflow" onClick={() => go("workflows")} />
       </div>
+
+      <UsagePanel usage={stats.usage} />
 
       <div className="bottom-grid three">
         <div className="panel">

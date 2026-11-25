@@ -14,7 +14,7 @@ const SUGGESTIONS = [
   "What questions should I ask in a customer discovery call?"
 ];
 
-const ATTACH_EXTENSIONS = [".pdf", ".docx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"];
+const ATTACH_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"];
 const MAX_FILES = 4;
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // keeps the request under Vercel's 4.5 MB limit
 
@@ -56,7 +56,7 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
     const next = [...files];
     for (const file of Array.from(list)) {
       const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-      if (!ATTACH_EXTENSIONS.includes(ext)) { ctx.notify(`"${file.name}" can't be attached. Use PDF, Word (.docx), CSV, TXT, Markdown, JSON or an image.`); continue; }
+      if (!ATTACH_EXTENSIONS.includes(ext)) { ctx.notify(`"${file.name}" can't be attached. Use PDF, Word (.docx), Excel (.xlsx), CSV, TXT, Markdown, JSON or an image.`); continue; }
       if (next.length >= MAX_FILES) { ctx.notify(`You can attach up to ${MAX_FILES} files per message.`); break; }
       if (next.reduce((n, f) => n + f.size, file.size) > MAX_TOTAL_BYTES) { ctx.notify("Attached files can be 4 MB in total. Try a smaller file."); continue; }
       next.push(file);

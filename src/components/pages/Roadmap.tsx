@@ -12,13 +12,13 @@ const PHASES: Phase[] = [
   { n: 1, title: "Functional MVP", status: "Done", tone: "done", text: "Core application, AI assistant, document intelligence, agent studio and workflow lab.",
     items: [
       D("Grounded AI chat with sources, file attachments and image understanding"), D("PDF / Word / text / CSV / JSON ingestion"),
-      D("Agents with run history"), D("Basic workflow templates and run history"), D("Server-side keys, input validation, same-origin guard")] },
+      D("Agents with run history"), D("Basic workflow templates and run history"), D("Basic usage dashboard: questions, agent, team and workflow runs and uploads over 7 or 30 days"), D("Server-side keys, input validation, same-origin guard")] },
   { n: 2, title: "Intelligent enterprise search and knowledge", status: "Prototype", tone: "prototype", text: "Semantic retrieval, embeddings, document permissions and trustworthy knowledge.",
     items: [
       D("Hybrid keyword (BM25) + meaning (embeddings) ranking"), D("OpenAI embeddings when a key is set; built-in offline embeddings otherwise"), D("Permission-aware search (document access levels)"),
       N("Vector database (pgvector) for large collections", "Elastic"), N("Trained embeddings, relevance tuning, personalization and search analytics", "Coveo, Elastic"),
       N("Verified knowledge: content owners, review dates, “verified” badge, stale-content alerts", "Guru"),
-      N("Excel (.xlsx) files in the Knowledge hub", "Product guide"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
+      D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
       N("Longer-term conversation memory")] },
   { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [

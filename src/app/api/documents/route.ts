@@ -19,19 +19,21 @@ function visible(role: string) {
   return { sql: `d.access IN (${allowed.map(() => "?").join(",")})`, params: allowed as string[] };
 }
 
+const cleanFolder = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+
 export const GET = guarded("read", async (request: NextRequest, ctx) => {
   const { workspaceId } = ctx;
   const vis = visible(ctx.role);
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
     const doc = (await db.prepare(
-      `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.created_at as createdAt, substr(d.content, 1, 6000) as preview, length(d.content) as characters
+      `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.created_at as createdAt, substr(d.content, 1, 6000) as preview, length(d.content) as characters
          FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`
     ).get(id, workspaceId, ...vis.params));
     return doc ? NextResponse.json(doc) : jsonError("Document not found.", 404);
   }
   const rows = (await db.prepare(
-    `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.created_at as createdAt,
+    `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.created_at as createdAt,
             (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) as chunks
        FROM documents d WHERE d.workspace_id = ? AND ${vis.sql} ORDER BY d.created_at DESC`
   ).all(workspaceId, ...vis.params));
@@ -51,6 +53,7 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
   const accessRaw = String(form.get("access") || "viewer");
   const access = isRole(accessRaw) ? accessRaw : "viewer";
   if (ROLE_RANK[access] > ROLE_RANK[ctx.role]) return jsonError("You cannot restrict a document to a role above your own.", 403);
+  const folder = cleanFolder(form.get("folder"));
   try {
     const { mimeType } = validateUpload(file.name, file.size);
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -60,8 +63,8 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
     const createdAt = new Date().toISOString();
     const filePath = await saveUpload(id, file.name, buffer);
     await db.transaction(async tx => {
-      await tx.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, file_path, source, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'upload', ?, ?)")
-        .run(id, workspaceId, file.name.slice(0, 200), mimeType, file.size, content, filePath, access, createdAt);
+      await tx.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, file_path, source, access, folder, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'upload', ?, ?, ?)")
+        .run(id, workspaceId, file.name.slice(0, 200), mimeType, file.size, content, filePath, access, folder, createdAt);
       for (let idx = 0; idx < chunks.length; idx++) {
         await tx.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)").run(`${id}:${idx}`, id, workspaceId, idx, chunks[idx]);
       }
@@ -77,12 +80,27 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
 });
 
 export const PATCH = guarded("write", async (request: NextRequest, ctx) => {
-  const body = await request.json().catch(() => ({})) as { id?: string; access?: string };
-  if (!body.id || !isRole(body.access)) return jsonError("Choose a document and an access level.");
-  if (ROLE_RANK[body.access] > ROLE_RANK[ctx.role]) return jsonError("You cannot restrict a document to a role above your own.", 403);
-  const result = (await db.prepare("UPDATE documents SET access = ? WHERE id = ? AND workspace_id = ?").run(body.access, body.id, ctx.workspaceId));
-  if (!result.changes) return jsonError("Document not found.", 404);
-  (await audit(ctx, "document.access_changed", body.id, `Now: ${body.access}`));
+  const body = await request.json().catch(() => ({})) as { id?: string; access?: string; folder?: string };
+  if (!body.id) return jsonError("Choose a document.");
+  const hasAccess = body.access !== undefined;
+  const hasFolder = body.folder !== undefined;
+  if (!hasAccess && !hasFolder) return jsonError("Choose an access level or a folder.");
+  if (hasAccess) {
+    if (!isRole(body.access)) return jsonError("Choose a valid access level.");
+    if (ROLE_RANK[body.access] > ROLE_RANK[ctx.role]) return jsonError("You cannot restrict a document to a role above your own.", 403);
+  }
+  const vis = visible(ctx.role);
+  const doc = (await db.prepare(`SELECT d.id FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`).get(body.id, ctx.workspaceId, ...vis.params));
+  if (!doc) return jsonError("Document not found.", 404);
+  if (hasAccess) {
+    (await db.prepare("UPDATE documents SET access = ? WHERE id = ? AND workspace_id = ?").run(body.access, body.id, ctx.workspaceId));
+    (await audit(ctx, "document.access_changed", body.id, `Now: ${body.access}`));
+  }
+  if (hasFolder) {
+    const folder = cleanFolder(body.folder);
+    (await db.prepare("UPDATE documents SET folder = ? WHERE id = ? AND workspace_id = ?").run(folder, body.id, ctx.workspaceId));
+    (await audit(ctx, "document.moved", body.id, folder ? `Folder: ${folder}` : "Removed from folder"));
+  }
   return NextResponse.json({ success: true });
 });
 

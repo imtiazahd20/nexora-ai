@@ -349,6 +349,7 @@ async function migrate(driver: Driver) {
   }
   await addColumn(x, "documents", "file_path", "TEXT");
   await addColumn(x, "documents", "source", "TEXT NOT NULL DEFAULT 'upload'");
+  await addColumn(x, "documents", "folder", "TEXT NOT NULL DEFAULT ''");
   await addColumn(x, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
   await addColumn(x, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(x, "workflow_runs", "workflow_key", "TEXT");

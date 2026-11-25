@@ -13,6 +13,7 @@ export const SUPPORTED_TYPES: Record<string, string> = {
   ".txt": "text/plain",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".csv": "text/csv",
   ".json": "application/json"
 };
@@ -21,10 +22,28 @@ export class IngestError extends Error {}
 
 export function validateUpload(name: string, size: number) {
   const ext = path.extname(name).toLowerCase();
-  if (!SUPPORTED_TYPES[ext]) throw new IngestError(`"${name}" is not a supported file type. Upload PDF, DOCX, TXT, Markdown, CSV or JSON.`);
+  if (!SUPPORTED_TYPES[ext]) throw new IngestError(`"${name}" is not a supported file type. Upload PDF, Word, Excel (.xlsx), TXT, Markdown, CSV or JSON.`);
   if (size === 0) throw new IngestError(`"${name}" is empty.`);
   if (size > config.maxUploadBytes) throw new IngestError(`"${name}" is larger than the 12 MB limit.`);
   return { ext, mimeType: SUPPORTED_TYPES[ext] };
+}
+
+const MAX_SHEETS = 25;
+const MAX_ROWS_PER_SHEET = 5000;
+
+/** Turns every sheet of an Excel workbook into plain text: "Sheet: Name" then one "a | b | c" line per row. */
+async function spreadsheetText(buffer: Buffer): Promise<string> {
+  const { default: readXlsxFile, readSheetNames } = await import("read-excel-file/node");
+  const names = (await readSheetNames(buffer)).slice(0, MAX_SHEETS);
+  const parts: string[] = [];
+  for (const name of names) {
+    const rows = (await readXlsxFile(buffer, { sheet: name })).slice(0, MAX_ROWS_PER_SHEET);
+    const lines = rows
+      .map(row => row.map(cell => (cell instanceof Date ? cell.toISOString().slice(0, 10) : cell == null ? "" : String(cell).replace(/\s+/g, " ").trim())).join(" | ").replace(/(\s*\|\s*)+$/, ""))
+      .filter(line => line.trim());
+    if (lines.length) parts.push(`Sheet: ${name}\n${lines.join("\n")}`);
+  }
+  return parts.join("\n\n");
 }
 
 export async function extractText(name: string, buffer: Buffer): Promise<string> {
@@ -38,6 +57,8 @@ export async function extractText(name: string, buffer: Buffer): Promise<string>
     } else if (ext === ".docx") {
       const mammoth = (await import("mammoth")).default;
       text = (await mammoth.extractRawText({ buffer })).value;
+    } else if (ext === ".xlsx") {
+      text = await spreadsheetText(buffer);
     } else if (SUPPORTED_TYPES[ext]) {
       text = buffer.toString("utf8").replace(/^﻿/, "");
     } else {

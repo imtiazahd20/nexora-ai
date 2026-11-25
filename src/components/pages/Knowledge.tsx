@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { AlertCircle, Brain, Check, Eye, FileText, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { AlertCircle, Brain, Check, Eye, FileText, FolderOpen, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { api, formatBytes, prettyDate, remove, sendJson } from "@/lib/client/api";
 import { ROLES, ROLE_LABEL, ROLE_RANK, type Role } from "@/lib/permissions";
 import { Empty, InlineError, Modal, ModalHead, PageIntro } from "@/components/ui";
@@ -14,11 +14,11 @@ const VIA: Record<Hit["via"], string> = { keyword: "keyword match", meaning: "me
 
 const TYPE_LABELS: Record<string, string> = {
   "application/pdf": "PDF", "text/plain": "Text file", "text/markdown": "Markdown", "text/csv": "CSV spreadsheet",
-  "application/json": "JSON data", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document"
+  "application/json": "JSON data", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel workbook", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document"
 };
-const typeLabel = (name: string, mime: string) => TYPE_LABELS[mime] || (name.toLowerCase().endsWith(".docx") ? "Word document" : name.toLowerCase().endsWith(".md") ? "Markdown" : "Document");
+const typeLabel = (name: string, mime: string) => TYPE_LABELS[mime] || (name.toLowerCase().endsWith(".docx") ? "Word document" : name.toLowerCase().endsWith(".xlsx") ? "Excel workbook" : name.toLowerCase().endsWith(".md") ? "Markdown" : "Document");
 
-const ACCEPT = ".pdf,.docx,.txt,.md,.markdown,.csv,.json";
+const ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.json";
 
 export default function Knowledge({ ctx }: { ctx: AppContext }) {
   const { docs } = ctx;
@@ -32,6 +32,8 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
   const [access, setAccess] = useState<Role>("viewer");
+  const [folder, setFolder] = useState("");
+  const [folderFilter, setFolderFilter] = useState("");
   const uploading = queue.some(q => q.status === "uploading");
 
   async function upload(files: FileList | File[] | null) {
@@ -41,7 +43,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
     setQueue(items); setError("");
     let ok = 0;
     for (let i = 0; i < list.length; i++) {
-      const form = new FormData(); form.append("file", list[i]); form.append("access", access);
+      const form = new FormData(); form.append("file", list[i]); form.append("access", access); form.append("folder", folder);
       try {
         const res = await api<{ chunks: number }>("/api/documents", { method: "POST", body: form });
         ok++;
@@ -75,6 +77,11 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
     finally { setTesting(false); }
   }
 
+  async function changeFolder(id: string, value: string) {
+    try { await sendJson("/api/documents", { id, folder: value }, "PATCH"); await ctx.refresh(); ctx.notify(value.trim() ? "Moved to folder." : "Removed from folder."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not change folder."); }
+  }
+
   async function changeAccess(id: string, value: Role) {
     try { await sendJson("/api/documents", { id, access: value }, "PATCH"); await ctx.refresh(); ctx.notify("Access updated."); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not change access."); }
@@ -82,7 +89,10 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
 
   const canWrite = ctx.can("write");
   const search = ctx.stats.search;
-  const filtered = useMemo(() => docs.filter(d => d.name.toLowerCase().includes(filter.toLowerCase())), [docs, filter]);
+  const folders = useMemo(() => Array.from(new Set(docs.map(d => d.folder || "").filter(Boolean))).sort((a, b) => a.localeCompare(b)), [docs]);
+  const filtered = useMemo(() => docs.filter(d =>
+    d.name.toLowerCase().includes(filter.toLowerCase()) &&
+    (!folderFilter || (folderFilter === "__none" ? !d.folder : d.folder === folderFilter))), [docs, filter, folderFilter]);
 
   return (
     <div className="page-stack">
@@ -94,7 +104,9 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
       <div className="access-pick"><label htmlFor="up-access"><Lock size={14} /> Who can use files you upload now?</label>
         <select id="up-access" className="form-input role-select" value={access} onChange={e => setAccess(e.target.value as Role)}>
           {ROLES.filter(r => ROLE_RANK[r] <= ROLE_RANK[ctx.role]).map(r => <option key={r} value={r}>{r === "viewer" ? "Everyone in the workspace" : `${ROLE_LABEL[r]}s and above only`}</option>)}
-        </select></div>
+        </select>
+        <label htmlFor="up-folder" style={{ marginLeft: 18 }}><FolderOpen size={14} /> Folder (optional)</label>
+        <input id="up-folder" className="form-input role-select" list="folder-options" maxLength={40} value={folder} onChange={e => setFolder(e.target.value)} placeholder="e.g. HR policies" /></div>
       <div className={`upload-zone ${dragging ? "dragging" : ""}`} role="button" tabIndex={0}
         onClick={() => !uploading && fileRef.current?.click()}
         onKeyDown={e => { if ((e.key === "Enter" || e.key === " ") && !uploading) { e.preventDefault(); fileRef.current?.click(); } }}
@@ -103,7 +115,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         <span className="zone-note" aria-hidden="true">drag &amp; drop!</span>
         <div className="upload-icon"><Upload size={24} /></div>
         <strong>Drop files here, or <span>browse</span></strong>
-        <p>PDF, Word (DOCX), TXT, Markdown, CSV and JSON · up to 12 MB each</p>
+        <p>PDF, Word, Excel, TXT, Markdown, CSV and JSON · up to 12 MB each (about 4 MB when using the online version)</p>
         {uploading && <small className="loading-note"><Loader2 size={14} className="spin" /> Reading and indexing your files…</small>}
       </div></>)}
       {queue.length > 0 && (
@@ -117,19 +129,28 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         </div>
       )}
 
+      <datalist id="folder-options">{folders.map(f => <option key={f} value={f} />)}</datalist>
       <div className="panel document-panel">
         <div className="panel-head">
           <div><h3>All knowledge sources <span className="count-badge">{docs.length}</span></h3><p>Files indexed in this workspace</p></div>
-          <div className="search-box"><Search size={15} /><input aria-label="Filter documents" placeholder="Filter by file name…" value={filter} onChange={e => setFilter(e.target.value)} /></div>
+          <div className="panel-tools">
+            {folders.length > 0 && <select className="form-input role-select" aria-label="Filter by folder" value={folderFilter} onChange={e => setFolderFilter(e.target.value)}>
+              <option value="">All folders</option>{folders.map(f => <option key={f} value={f}>{f}</option>)}<option value="__none">No folder</option></select>}
+            <div className="search-box"><Search size={15} /><input aria-label="Filter documents" placeholder="Filter by file name…" value={filter} onChange={e => setFilter(e.target.value)} /></div></div>
         </div>
         {filtered.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Document</th><th>Passages</th><th>Access</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Document</th><th>Folder</th><th>Passages</th><th>Access</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {filtered.map(d => (
                   <tr key={d.id}>
                     <td><button className="doc-cell doc-link" onClick={() => openPreview(d.id)}><div className="file-icon"><FileText size={17} /></div><div><strong>{d.name}</strong><small>{d.source === "upload" ? `${typeLabel(d.name, d.mimeType)} · ${formatBytes(d.size)}` : <><Plug size={11} /> synced from {d.source}</>}</small></div></button></td>
+                    <td>{canWrite
+                      ? <input className="form-input folder-input" list="folder-options" maxLength={40} aria-label={`Folder for ${d.name}`} placeholder="—" defaultValue={d.folder || ""} key={`${d.id}-${d.folder || ""}`}
+                          onBlur={e => { if (e.target.value.trim() !== (d.folder || "")) changeFolder(d.id, e.target.value); }}
+                          onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+                      : d.folder || "—"}</td>
                     <td>{d.chunks}</td>
                     <td>{canWrite && ROLE_RANK[d.access] <= ROLE_RANK[ctx.role]
                       ? <select className="form-input role-select" aria-label={`Access for ${d.name}`} value={d.access} onChange={e => changeAccess(d.id, e.target.value as Role)}>{ROLES.filter(r => ROLE_RANK[r] <= ROLE_RANK[ctx.role]).map(r => <option key={r} value={r}>{r === "viewer" ? "Everyone" : `${ROLE_LABEL[r]}+`}</option>)}</select>

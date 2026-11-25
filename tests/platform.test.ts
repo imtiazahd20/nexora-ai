@@ -213,3 +213,14 @@ describe("invitations", () => {
     expect(await inv.acceptInvite(token, "another-pass1")).toBeNull();
   });
 });
+
+describe("document folders", () => {
+  it("stores a folder per document and the column exists after migration", async () => {
+    await addDoc("ws-a", "d-folder", "hr.txt", "Remote work policy text for folders.", "viewer");
+    await m.db.prepare("UPDATE documents SET folder = ? WHERE id = ?").run("HR policies", "d-folder");
+    const row = (await m.db.prepare("SELECT folder FROM documents WHERE id = 'd-folder'").get()) as { folder: string };
+    expect(row.folder).toBe("HR policies");
+    const other = (await m.db.prepare("SELECT folder FROM documents WHERE workspace_id = 'ws-a' AND id != 'd-folder' LIMIT 1").get()) as { folder: string } | undefined;
+    if (other) expect(other.folder).toBe("");
+  });
+});

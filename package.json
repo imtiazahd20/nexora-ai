@@ -24,6 +24,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
+    "read-excel-file": "^5.8.5",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
     "unpdf": "^1.9.1",
