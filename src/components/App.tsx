@@ -34,7 +34,7 @@ const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: strin
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Manage" },
   { id: "integrations", label: "Integrations", icon: Plug, group: "Manage" },
   { id: "governance", label: "Governance", icon: ShieldCheck, group: "Manage" },
-  { id: "feedback", label: "Product Feedback", icon: MessageSquarePlus, group: "Manage" },
+  { id: "feedback", label: "Feedback (Internal)", icon: MessageSquarePlus, group: "Manage" },
   { id: "roadmap", label: "Roadmap", icon: MapIcon, group: "Manage" }
 ];
 const PAGES = NAV.map(n => n.id);
