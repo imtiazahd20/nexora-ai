@@ -286,3 +286,19 @@ describe("product feedback and notifications", () => {
     expect(await fb.listFeedback("ws-b", "u-b")).toHaveLength(0);
   });
 });
+
+describe("feedback reply threads", () => {
+  it("adds replies to a thread, notifies the starter and tagged people, and stays inside the workspace", async () => {
+    const fb = await import("@/lib/server/feedback");
+    const { id } = await fb.createFeedback({ workspaceId: "ws-a", userId: "u-sara", userName: "Sara Rahman", category: "bug", body: "Thread starter without tags" });
+    const before = (await fb.listNotifications("ws-a", "u-sara")).unread;
+    const r = await fb.createReply({ workspaceId: "ws-a", userId: "u-admin", userName: "Ada Admin", feedbackId: id, body: "On it, @Sar can you help?" });
+    expect(r?.mentions.map(p => p.id)).toEqual(["u-sar"]);
+    expect((await fb.listNotifications("ws-a", "u-sara")).unread).toBe(before + 1); // thread starter told
+    expect((await fb.listNotifications("ws-a", "u-sar")).unread).toBeGreaterThan(0); // tagged person told
+    await fb.createReply({ workspaceId: "ws-a", userId: "u-sara", userName: "Sara Rahman", feedbackId: id, body: "Thanks!" });
+    const thread = (await fb.listFeedback("ws-a", "u-admin")).find(f => (f as unknown as { id: string }).id === id) as unknown as { replies: { body: string }[] };
+    expect(thread.replies.map(x => x.body)).toEqual(["On it, @Sar can you help?", "Thanks!"]);
+    expect(await fb.createReply({ workspaceId: "ws-b", userId: "u-b", userName: "Bea", feedbackId: id, body: "cross-workspace" })).toBeNull();
+  });
+});

@@ -282,6 +282,16 @@ async function migrate(driver: Driver) {
     mentions TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS feedback_replies (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    feedback_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    mentions TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS feedback_likes (
     feedback_id TEXT NOT NULL,
     user_id TEXT NOT NULL,

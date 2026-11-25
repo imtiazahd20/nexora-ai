@@ -871,3 +871,10 @@ select.form-input { appearance: auto; }
 .fb-picker button.on, .fb-picker button:hover { background: var(--yellow); color: var(--on-color); }
 .fb-picker small, .fb-person small { display: block; font-size: 12px; opacity: 0.75; }
 .fb-person { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.fb-taginput { position: relative; }
+.fb-taginput .fb-picker { left: 0; bottom: calc(100% + 4px); }
+.fb-thread-replies { display: flex; flex-direction: column; gap: 10px; margin-left: 6px; padding-left: 14px; border-left: var(--bw) dashed var(--ink); }
+.fb-reply { display: flex; gap: 10px; align-items: flex-start; }
+.fb-reply-body { flex: 1; min-width: 0; background: var(--card2); border: 2px solid var(--ink); border-radius: 4px 14px 14px 14px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.fb-thread-replies .fb-send .primary-btn { height: 40px; padding: 0 14px; font-size: 14px; }
+.fb-thread-replies .form-input { height: 40px; }

@@ -81,9 +81,10 @@ export type ActionLogEntry = {
 export type FeedbackCategory = "idea" | "bug" | "praise";
 export type FeedbackStatus = "new" | "planned" | "done";
 export type FeedbackPerson = { id: string; name: string; role: string };
+export type FeedbackReply = { id: string; userId: string; userName: string; body: string; mentions: { id: string; name: string }[]; createdAt: string };
 export type FeedbackMessage = {
   id: string; userId: string; userName: string; category: FeedbackCategory; status: FeedbackStatus; body: string;
-  mentions: { id: string; name: string }[]; createdAt: string; likes: number; liked: boolean;
+  mentions: { id: string; name: string }[]; createdAt: string; likes: number; liked: boolean; replies: FeedbackReply[];
 };
 export type FeedbackData = { messages: FeedbackMessage[]; people: FeedbackPerson[]; canTriage: boolean };
 export type AppNotification = { id: string; kind: string; title: string; body: string; link: string; readAt: string | null; createdAt: string };
