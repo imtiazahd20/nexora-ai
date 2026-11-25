@@ -3,34 +3,64 @@
 import { Check, Circle, Clock, ShieldCheck } from "lucide-react";
 import { PageIntro } from "@/components/ui";
 
-type Item = { text: string; state: "done" | "prototype" | "next" };
-const PHASES: { n: number; title: string; status: string; tone: "done" | "prototype" | "next"; text: string; items: Item[] }[] = [
+type Item = { text: string; state: "done" | "prototype" | "next"; from?: string };
+type Phase = { n: number; title: string; status: string; tone: "done" | "prototype" | "next"; text: string; items: Item[] };
+const N = (text: string, from?: string): Item => ({ text, state: "next", from });
+const D = (text: string): Item => ({ text, state: "done" });
+
+const PHASES: Phase[] = [
   { n: 1, title: "Functional MVP", status: "Done", tone: "done", text: "Core application, AI assistant, document intelligence, agent studio and workflow lab.",
     items: [
-      { text: "Grounded AI chat with sources and memory", state: "done" }, { text: "PDF / Word / text ingestion", state: "done" },
-      { text: "Agents with run history", state: "done" }, { text: "Server-side keys, input validation, same-origin guard", state: "done" }] },
-  { n: 2, title: "Intelligent enterprise search", status: "Prototype", tone: "prototype", text: "Semantic retrieval, embeddings and document permissions.",
+      D("Grounded AI chat with sources, file attachments and image understanding"), D("PDF / Word / text / CSV / JSON ingestion"),
+      D("Agents with run history"), D("Basic workflow templates and run history"), D("Server-side keys, input validation, same-origin guard")] },
+  { n: 2, title: "Intelligent enterprise search and knowledge", status: "Prototype", tone: "prototype", text: "Semantic retrieval, embeddings, document permissions and trustworthy knowledge.",
     items: [
-      { text: "Hybrid keyword (BM25) + meaning (embeddings) ranking", state: "done" }, { text: "OpenAI embeddings when a key is set; built-in offline embeddings otherwise", state: "done" },
-      { text: "Permission-aware search (document access levels)", state: "done" }, { text: "Vector database (pgvector) for large collections", state: "next" }, { text: "Longer-term conversation memory", state: "next" }] },
-  { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval.",
+      D("Hybrid keyword (BM25) + meaning (embeddings) ranking"), D("OpenAI embeddings when a key is set; built-in offline embeddings otherwise"), D("Permission-aware search (document access levels)"),
+      N("Vector database (pgvector) for large collections", "Elastic"), N("Trained embeddings, relevance tuning, personalization and search analytics", "Coveo, Elastic"),
+      N("Verified knowledge: content owners, review dates, “verified” badge, stale-content alerts", "Guru"),
+      N("Excel (.xlsx) files in the Knowledge hub", "Product guide"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
+      N("Longer-term conversation memory")] },
+  { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [
-      { text: "Team lead plans, agents hand work to each other, one combined answer", state: "done" }, { text: "Proposed actions land in an approval inbox", state: "done" },
-      { text: "Agents calling tools directly while they think", state: "next" }, { text: "Parallel agents and long-running background jobs", state: "next" }] },
-  { n: 4, title: "Enterprise integrations", status: "Prototype", tone: "prototype", text: "Connect business applications and keep their knowledge in sync.",
+      D("Team lead plans, agents hand work to each other, one combined answer"), D("Proposed actions land in an approval inbox"),
+      N("Agents calling tools directly while they think", "Product guide"), N("Parallel agents and long-running background jobs"),
+      N("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement", "Product guide"),
+      N("Model selection and routing (choose model per task, cost or speed); Claude, Gemini, OpenAI and open-source models", "Product guide, Onyx"),
+      N("Agent tracing, testing and performance monitoring", "IBM watsonx, CrewAI"),
+      N("Governed content generation: brand voice, style rules, approved templates, content guardrails", "WRITER")] },
+  { n: 4, title: "Enterprise integrations and automation", status: "Prototype", tone: "prototype", text: "Connect business applications, keep their knowledge in sync and automate real work.",
     items: [
-      { text: "Slack, Jira, Google Workspace, Microsoft 365, Salesforce, SAP: sandbox drivers with sample data", state: "done" }, { text: "Sync into knowledge with per-item access levels", state: "done" },
-      { text: "Live OAuth connections with admin consent and encrypted tokens", state: "next" }, { text: "Scheduled background sync and webhooks", state: "next" }] },
-  { n: 5, title: "Commercial SaaS", status: "Partly built", tone: "prototype", text: "Multi-tenancy, enterprise administration and deployment.",
+      D("Slack, Jira, Google Workspace, Microsoft 365, Salesforce, SAP: sandbox drivers with sample data"), D("Sync into knowledge with per-item access levels"),
+      N("Live OAuth connections with admin consent and encrypted tokens"), N("Scheduled background sync and webhooks"),
+      N("Search across emails, meeting notes and CRM records in one place", "Glean, Product guide"),
+      N("Office productivity: Word, Excel, Outlook and Teams integration", "Microsoft Copilot"),
+      N("Confluence and code-repository knowledge for project and engineering teams", "Atlassian Rovo"),
+      N("Chat channels: Slack, Teams and WhatsApp bots, website chat widget, voice", "Kore.ai"),
+      N("Employee service: tickets, service catalogue, IT and HR helpdesk flows", "ServiceNow, Moveworks"),
+      N("Autonomous sales and customer-service agents on live CRM, with approvals", "Salesforce Agentforce"),
+      N("Advanced workflow builder: conditions, branching, schedules, triggers, retries, versioning, run tracing, visual canvas", "Product guide, Dify, Zapier")] },
+  { n: 5, title: "Commercial SaaS", status: "Partly built", tone: "prototype", text: "Multi-tenancy, enterprise administration, analytics and deployment.",
     items: [
-      { text: "Sign-in, roles (viewer / editor / admin) and separate workspaces", state: "done" }, { text: "Audit log and team management", state: "done" },
-      { text: "Single sign-on (SAML / OIDC) with your identity provider", state: "next" }, { text: "Encryption at rest, backups, billing, cloud deployment, monitoring", state: "next" }] }
+      D("Sign-in, roles (viewer / editor / admin) and separate workspaces"), D("Audit log and team management"), D("Invitation emails with a one-time set-password link (needs email settings)"),
+      N("Password reset, single sign-on (SAML / OIDC) with your identity provider"), N("Encryption at rest, backups, billing, cloud deployment, monitoring"),
+      N("Usage and cost analytics: tokens, spend, productivity, workflow completion, agent performance", "Product guide"),
+      N("Share agents, knowledge spaces and workflows across teams with access controls", "Product guide"),
+      N("Agent lifecycle management and data-loss prevention controls", "Gemini Enterprise"),
+      N("Subscription tiers: Basic, Professional, Enterprise, with usage limits", "Product guide"),
+      N("Self-hosting package (Docker) for companies that run it themselves", "Onyx")] },
+  { n: 6, title: "Differentiators", status: "Planned", tone: "next", text: "What would make NEXORA stand out from other enterprise AI platforms.",
+    items: [
+      N("Company Memory: a lasting layer of projects, decisions, customers and processes", "Product guide"),
+      N("Plain-English automation: describe a task, NEXORA drafts the workflow and the permissions it needs", "Product guide"),
+      N("Process automation (RPA-style robots) and process mining", "UiPath"),
+      N("Industry packs, for example telecom and network operations", "Ericsson NetCloud Assistant"),
+      N("Private or on-premise deployment with private AI models", "Ericsson, Onyx")] }
 ];
 
 export default function Roadmap() {
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="Where NEXORA is going" tone="yellow" title="Product roadmap" text="From a local prototype to a platform where a company connects its whole technology ecosystem and every employee can create and use AI agents." />
+      <PageIntro eyebrow="Where NEXORA is going" tone="yellow" title="Product roadmap" text="From a working first version to a platform where a company connects its whole technology ecosystem and every employee can create and use AI agents. Items marked “not built yet” do not exist today." />
       <div className="roadmap">
         {PHASES.map(p => (
           <div className={`phase-card ${p.tone === "done" ? "current" : ""}`} key={p.n}>
@@ -38,12 +68,12 @@ export default function Roadmap() {
             <div className="phase-body">
               <div className="phase-head"><strong>Phase {p.n} — {p.title}</strong><span className={p.tone === "done" ? "status-implemented" : "status-waiting"}>{p.status}</span></div>
               <p>{p.text}</p>
-              <ul>{p.items.map(i => <li key={i.text}>{i.state === "done" ? <Check size={12} /> : i.state === "prototype" ? <Clock size={12} /> : <Circle size={10} />} {i.text}{i.state === "next" && <em className="next-tag">next</em>}</li>)}</ul>
+              <ul>{p.items.map(i => <li key={i.text}>{i.state === "done" ? <Check size={12} /> : i.state === "prototype" ? <Clock size={12} /> : <Circle size={10} />} {i.text}{i.from && <small className="src-tag">{i.from}</small>}{i.state === "next" && <em className="next-tag">not built yet</em>}</li>)}</ul>
             </div>
           </div>
         ))}
       </div>
-      <div className="warning-strip"><ShieldCheck size={17} /><span><strong>Honest status:</strong> every feature above marked with a tick works in this prototype, but connectors run on <strong>sample data</strong> (nothing reaches real Slack, Jira, Google, Microsoft, Salesforce or SAP accounts), offline search uses a built-in concept model rather than a trained one, and sign-in is local passwords only. Items marked “next” are not built.</span></div>
+      <div className="warning-strip"><ShieldCheck size={17} /><span><strong>Honest status:</strong> every feature above marked with a tick works in this prototype, but connectors run on <strong>sample data</strong> (nothing reaches real Slack, Jira, Google, Microsoft, Salesforce or SAP accounts), offline search uses a built-in concept model rather than a trained one, and sign-in is local passwords only. Every item tagged “not built yet” is planned but does not exist today. Grey tags name the competitor or document that inspired the item.</span></div>
     </div>
   );
 }
