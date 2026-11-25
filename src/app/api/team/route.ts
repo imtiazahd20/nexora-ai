@@ -7,6 +7,9 @@ import { audit, guarded } from "@/lib/server/workspace";
 import { jsonError, readJson } from "@/lib/server/http";
 import { credentialFields } from "@/lib/server/credentials";
 import { ROLES } from "@/lib/permissions";
+import { config } from "@/lib/server/config";
+import { createInvite } from "@/lib/server/invites";
+import { inviteEmail, mailConfigured, sendMail } from "@/lib/server/mailer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,21 +28,44 @@ export const GET = guarded("read", async (_request, { workspaceId }) => {
   return NextResponse.json(members.map(m => ({ ...m, active: Boolean(m.active) })));
 });
 
-/** Adds a person to this workspace. New people get a password the admin shares with them. */
+/**
+ * Adds a person to this workspace and emails them. With no password given, the email carries a one-time
+ * link where they choose their own password; with a password, the admin shares it themselves.
+ */
 export const POST = guarded("manage", async (request: NextRequest, ctx) => {
-  const parsed = await readJson(request, z.object({ ...credentialFields, role: roleSchema }));
+  const parsed = await readJson(request, z.object({ name: credentialFields.name, email: credentialFields.email, password: z.string().max(200).optional(), role: roleSchema }));
   if (!parsed.ok) return parsed.response;
-  const { name, email, password, role } = parsed.data;
-  let user = (await db.prepare("SELECT id FROM users WHERE email = ?").get(email)) as { id: string } | undefined;
+  const { name, email, role } = parsed.data;
+  const password = parsed.data.password?.trim() || "";
+  if (password && password.length < 8) return jsonError("Use at least 8 characters for the password, or leave it empty to email an invitation link.");
+  let user = (await db.prepare("SELECT id, name, password_hash as hash FROM users WHERE email = ?").get(email)) as { id: string; name: string; hash: string } | undefined;
+  let needsPassword = false;
   if (user) {
     if ((await db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND workspace_id = ?").get(user.id, ctx.workspaceId))) return jsonError("That person is already in this workspace.", 409);
   } else {
-    user = { id: randomUUID() };
-    (await db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(user.id, email, name, hashPassword(password), new Date().toISOString()));
+    user = { id: randomUUID(), name, hash: "" };
+    needsPassword = !password;
+    const hash = password ? hashPassword(password) : hashPassword(randomUUID() + randomUUID()); // unusable until they accept the invitation
+    (await db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(user.id, email, name, hash, new Date().toISOString()));
   }
   (await db.prepare("INSERT INTO memberships (user_id, workspace_id, role) VALUES (?, ?, ?)").run(user.id, ctx.workspaceId, role));
   (await audit(ctx, "team.member_added", email, `Role: ${role}`));
-  return NextResponse.json({ success: true }, { status: 201 });
+
+  const base = config.mail.publicUrl || request.nextUrl.origin;
+  const link = needsPassword ? `${base}/?invite=${await createInvite(user.id, ctx.workspaceId)}` : base;
+  const ws = (await db.prepare("SELECT name FROM workspaces WHERE id = ?").get(ctx.workspaceId)) as { name: string } | undefined;
+  let emailed = false; let emailError = "";
+  if (mailConfigured()) {
+    try {
+      await sendMail(email, inviteEmail({ name: user.name || name, inviterName: ctx.userName, workspaceName: ws?.name || "your", role, link, needsPassword, email }));
+      emailed = true;
+      (await audit(ctx, "team.invite_emailed", email));
+    } catch (e) {
+      console.error("[mail] invitation failed", e);
+      emailError = "The invitation email could not be sent. Check the email settings, or share the link yourself.";
+    }
+  }
+  return NextResponse.json({ success: true, emailed, emailError, inviteLink: emailed ? undefined : needsPassword ? link : undefined, mailConfigured: mailConfigured() }, { status: 201 });
 });
 
 export const PATCH = guarded("manage", async (request: NextRequest, ctx) => {

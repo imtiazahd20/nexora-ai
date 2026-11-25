@@ -10,6 +10,15 @@ const hosted = Boolean(process.env.DATABASE_URL?.trim()) || process.env.NEXORA_D
 
 export const config = {
   hosted,
+  /** Outgoing email (invitations). Any SMTP account works, e.g. Gmail with an "app password". */
+  mail: {
+    host: process.env.SMTP_HOST?.trim() || "",
+    port: Number(process.env.SMTP_PORT || 465),
+    user: process.env.SMTP_USER?.trim() || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.MAIL_FROM?.trim() || "",
+    publicUrl: process.env.NEXORA_PUBLIC_URL?.trim().replace(/\/$/, "") || ""
+  },
   workspaceName: process.env.NEXORA_WORKSPACE_NAME?.trim() || "Acme Workspace",
   dbPath: path.resolve(process.env.NEXORA_DB_PATH || "./data/nexora.sqlite"),
   uploadDir: path.resolve(process.env.NEXORA_UPLOAD_DIR || "./uploads"),

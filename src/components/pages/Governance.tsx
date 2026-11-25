@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Activity, Check, Database, FileWarning, KeyRound, Loader2, Lock, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { Activity, Check, Database, FileWarning, KeyRound, Loader2, Lock, Mail, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus, X } from "lucide-react";
 import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
 import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
 import type { AuditEvent, Member } from "@/lib/types";
-import { Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
+import { CopyButton, Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
 import type { AppContext } from "@/components/App";
 
 type Control = { icon: ReactNode; title: string; status: "Implemented" | "Prototype" | "Planned"; text: string };
@@ -63,13 +63,19 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "editor" as Role });
   const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState<{ link?: string; note: string } | null>(null);
 
   const load = useCallback(async () => { try { setMembers(await api<Member[]>("/api/team")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the team."); } }, []);
   useEffect(() => { load(); }, [load]);
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
-    try { await sendJson("/api/team", form); setForm({ name: "", email: "", password: "", role: "editor" }); await load(); ctx.notify("Person added."); }
+    try {
+      const res = await sendJson<{ emailed: boolean; emailError?: string; inviteLink?: string; mailConfigured: boolean }>("/api/team", form);
+      setForm({ name: "", email: "", password: "", role: "editor" }); await load();
+      if (res.emailed) ctx.notify("Person added. An invitation email was sent.");
+      else { ctx.notify("Person added."); setInvite({ link: res.inviteLink, note: res.emailError || (res.mailConfigured ? "" : "Email is not set up yet, so nothing was emailed.") }); }
+    }
     catch (err) { setError(err instanceof Error ? err.message : "Could not add the person."); }
     finally { setBusy(false); }
   }
@@ -84,6 +90,10 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
 
   return (<>
     <InlineError message={error} onDismiss={() => setError("")} />
+    {invite && (invite.link || invite.note) && (
+      <div className="info-strip"><Mail size={17} /><span>{invite.note} {invite.link && <>Send this one-time link to the person (valid 7 days): <code style={{ wordBreak: "break-all" }}>{invite.link}</code> <CopyButton text={invite.link} label="Copy link" /></>}</span>
+        <button className="icon-btn" onClick={() => setInvite(null)} aria-label="Dismiss"><X size={15} /></button></div>
+    )}
     <div className="role-legend">{ROLES.map(r => <div key={r} className="role-card"><strong>{ROLE_LABEL[r]}</strong><p>{ROLE_HELP[r]}</p></div>)}</div>
     <div className="panel">
       <div className="panel-head"><div><h3>People in this workspace <span className="count-badge">{members?.length ?? 0}</span></h3><p>{isAdmin ? "Change roles, pause access or remove people." : "Only an admin can change this list."}</p></div></div>
@@ -103,14 +113,14 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
     </div>
     {isAdmin && (
       <form className="panel" onSubmit={add}>
-        <div className="panel-head"><div><h3>Add a person</h3><p>Choose a starting password and share it with them. If the email already has an account, they are simply added to this workspace.</p></div><UserPlus size={18} className="muted-icon" /></div>
+        <div className="panel-head"><div><h3>Add a person</h3><p>NEXORA emails them an invitation to join and set their own password. If the email already has an account, they are simply added to this workspace.</p></div><UserPlus size={18} className="muted-icon" /></div>
         <div className="add-person-grid">
           <div><label className="field-label slim" htmlFor="tm-name">Name</label><input id="tm-name" className="form-input" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
           <div><label className="field-label slim" htmlFor="tm-email">Email</label><input id="tm-email" type="email" className="form-input" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
-          <div><label className="field-label slim" htmlFor="tm-pass">Starting password</label><input id="tm-pass" type="text" className="form-input" required minLength={8} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="8+ characters" /></div>
+          <div><label className="field-label slim" htmlFor="tm-pass">Password <span className="char-count">optional</span></label><input id="tm-pass" type="text" className="form-input" minLength={8} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Leave empty to email an invite" /></div>
           <div><label className="field-label slim" htmlFor="tm-role">Role</label><select id="tm-role" className="form-input" value={form.role} onChange={e => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></div>
         </div>
-        <button className="primary-btn" style={{ marginTop: 16 }} disabled={busy}>{busy ? "Adding…" : "Add person"}</button>
+        <button className="primary-btn" style={{ marginTop: 16 }} disabled={busy}>{busy ? "Adding…" : "Add and send invitation"}</button>
       </form>
     )}
   </>);

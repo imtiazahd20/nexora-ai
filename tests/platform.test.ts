@@ -198,3 +198,18 @@ describe("team planning helpers", () => {
     expect(m.orch.parseProposals("```actions\n{bad json```").proposals).toEqual([]);
   });
 });
+
+describe("invitations", () => {
+  it("lets a person set their password once from an invite link", async () => {
+    const inv = await import("@/lib/server/invites");
+    const { verifyPassword } = await import("@/lib/server/password");
+    await m.db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u-inv', 'new@x.test', 'Newbie', 'scrypt$00$00', ?)").run(new Date().toISOString());
+    const token = await inv.createInvite("u-inv", "ws-a");
+    expect(await inv.acceptInvite("wrong-token-wrong-token-wrong", "password123")).toBeNull();
+    const joined = await inv.acceptInvite(token, "password123");
+    expect(joined?.email).toBe("new@x.test");
+    const row = (await m.db.prepare("SELECT password_hash as h FROM users WHERE id = 'u-inv'").get()) as { h: string };
+    expect(verifyPassword("password123", row.h)).toBe(true);
+    expect(await inv.acceptInvite(token, "another-pass1")).toBeNull();
+  });
+});
