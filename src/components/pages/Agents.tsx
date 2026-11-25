@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, Bot, Clock, Library, Loader2, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
+import { ArrowUpRight, Bot, Building2, Clock, Library, Loader2, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
 import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
 import type { Agent, AgentRun } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, PageIntro, SourceList } from "@/components/ui";
 import type { AppContext } from "@/components/App";
 
+type Pack = { id: string; name: string; description: string; agents: { name: string; description: string; installed: boolean }[] };
 export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean };
 
 const TEMPLATES: (AgentDraft & { icon: typeof Search })[] = [
@@ -19,6 +20,21 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
   const { agents } = ctx;
   const [running, setRunning] = useState<Agent | null>(null);
   const [error, setError] = useState("");
+  const [packs, setPacks] = useState<Pack[] | null>(null);
+  const [installing, setInstalling] = useState("");
+
+  async function openPacks() {
+    try { setPacks(await api<Pack[]>("/api/agents/packs")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the packs."); }
+  }
+  async function install(id: string) {
+    setInstalling(id);
+    try {
+      const r = await sendJson<{ installed: number; skipped: number }>("/api/agents/packs", { id });
+      await ctx.refresh(); setPacks(await api<Pack[]>("/api/agents/packs"));
+      ctx.notify(r.installed ? `${r.installed} agent${r.installed === 1 ? "" : "s"} added.` : "These agents are already in your studio.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not install the pack."); }
+    finally { setInstalling(""); }
+  }
 
   async function del(agent: Agent) {
     if (!confirm(`Delete the agent "${agent.name}" and its run history?`)) return;
@@ -29,7 +45,7 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
   return (
     <div className="page-stack">
       <PageIntro eyebrow="Build with AI" tone="yellow" title="Agent studio" text="Create reusable AI specialists with their own role, instructions and company context."
-        action={<button className="primary-btn" onClick={() => ctx.openAgentEditor()}><Plus size={16} /> Create agent</button>} />
+        action={<div className="panel-tools">{ctx.can("write") && <button className="secondary-btn" onClick={openPacks}><Building2 size={16} /> Department packs</button>}<button className="primary-btn" onClick={() => ctx.openAgentEditor()}><Plus size={16} /> Create agent</button></div>} />
       <InlineError message={error} onDismiss={() => setError("")} />
       <div className="agent-banner">
         <div className="banner-icon"><Network size={22} /></div>
@@ -74,6 +90,23 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
         ))}
       </div>
       {running && <AgentRunner agent={running} ctx={ctx} onClose={() => setRunning(null)} />}
+      {packs && (
+        <Modal onClose={() => setPacks(null)} label="Department agent packs" className="wide-modal">
+          <ModalHead eyebrow="Ready-made agents" icon={<Building2 size={13} />} title="Department packs" subtitle="Install a set of specialists for a team. You can edit or delete them afterwards." onClose={() => setPacks(null)} />
+          <div className="pack-grid">
+            {packs.map(p => {
+              const missing = p.agents.filter(a => !a.installed).length;
+              return (
+                <div className="pack-card" key={p.id}>
+                  <div><h4>{p.name}</h4><p>{p.description}</p>
+                    <ul>{p.agents.map(a => <li key={a.name} className={a.installed ? "done" : ""}>{a.name} — {a.description}</li>)}</ul></div>
+                  <button className="secondary-btn" disabled={!missing || installing === p.id} onClick={() => install(p.id)}>
+                    {installing === p.id ? <Loader2 size={15} className="spin" /> : <Plus size={15} />} {missing ? (missing === p.agents.length ? "Install pack" : `Add ${missing} missing`) : "Installed"}</button>
+                </div>);
+            })}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

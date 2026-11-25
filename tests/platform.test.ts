@@ -224,3 +224,35 @@ describe("document folders", () => {
     if (other) expect(other.folder).toBe("");
   });
 });
+
+describe("batch 1 features", () => {
+  it("stores workspace AI settings and only accepts allowed models", async () => {
+    const { getSettings, saveSettings } = await import("@/lib/server/settings");
+    await saveSettings("ws-a", { brandVoice: "Be friendly.", model: "not-a-real-model" });
+    expect((await getSettings("ws-a")).model).toBe(""); // unknown model is ignored
+    expect((await getSettings("ws-a")).brandVoice).toBe("Be friendly.");
+    expect((await getSettings("ws-b")).brandVoice).toBe(""); // other workspace unaffected
+  });
+  it("adds the brand voice to prompts without dropping the security rules", async () => {
+    const { buildMessages } = await import("@/lib/server/ai");
+    const msgs = buildMessages({ system: "You are X.", prompt: "Hi", context: [], brandVoice: "Say team members, never resources." });
+    const system = String(msgs[0].content);
+    expect(system).toContain("Say team members, never resources.");
+    expect(system).toContain("SECURITY:");
+  });
+  it("has department packs with unique agent names", async () => {
+    const { AGENT_PACKS } = await import("@/lib/server/seed");
+    const names = AGENT_PACKS.flatMap(p => p.agents.map(a => a.name));
+    expect(AGENT_PACKS.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it("logs searches per workspace", async () => {
+    const { retriever } = await import("@/lib/server/retrieval");
+    await retriever.search({ workspaceId: "ws-a", role: "admin", query: "zebra quantum pineapple policy" });
+    await new Promise(r => setTimeout(r, 200));
+    const row = (await m.db.prepare("SELECT results FROM search_log WHERE workspace_id = 'ws-a' AND query = ?").get("zebra quantum pineapple policy")) as { results: number } | undefined;
+    expect(row).toBeTruthy();
+    const other = await m.db.prepare("SELECT 1 FROM search_log WHERE workspace_id = 'ws-b' AND query = ?").get("zebra quantum pineapple policy");
+    expect(other).toBeFalsy();
+  });
+});

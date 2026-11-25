@@ -27,13 +27,13 @@ export const GET = guarded("read", async (request: NextRequest, ctx) => {
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
     const doc = (await db.prepare(
-      `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.created_at as createdAt, substr(d.content, 1, 6000) as preview, length(d.content) as characters
+      `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.owner, d.verified_at as verifiedAt, d.verified_by as verifiedBy, d.review_by as reviewBy, d.created_at as createdAt, substr(d.content, 1, 6000) as preview, length(d.content) as characters
          FROM documents d WHERE d.id = ? AND d.workspace_id = ? AND ${vis.sql}`
     ).get(id, workspaceId, ...vis.params));
     return doc ? NextResponse.json(doc) : jsonError("Document not found.", 404);
   }
   const rows = (await db.prepare(
-    `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.created_at as createdAt,
+    `SELECT d.id, d.name, d.mime_type as mimeType, d.size, d.source, d.access, d.folder, d.owner, d.verified_at as verifiedAt, d.verified_by as verifiedBy, d.review_by as reviewBy, d.created_at as createdAt,
             (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) as chunks
        FROM documents d WHERE d.workspace_id = ? AND ${vis.sql} ORDER BY d.created_at DESC`
   ).all(workspaceId, ...vis.params));
@@ -80,11 +80,12 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
 });
 
 export const PATCH = guarded("write", async (request: NextRequest, ctx) => {
-  const body = await request.json().catch(() => ({})) as { id?: string; access?: string; folder?: string };
+  const body = await request.json().catch(() => ({})) as { id?: string; access?: string; folder?: string; owner?: string; verify?: boolean; reviewDays?: number };
   if (!body.id) return jsonError("Choose a document.");
   const hasAccess = body.access !== undefined;
   const hasFolder = body.folder !== undefined;
-  if (!hasAccess && !hasFolder) return jsonError("Choose an access level or a folder.");
+  const hasTrust = body.verify !== undefined || body.owner !== undefined;
+  if (!hasAccess && !hasFolder && !hasTrust) return jsonError("Choose an access level, a folder or a verification.");
   if (hasAccess) {
     if (!isRole(body.access)) return jsonError("Choose a valid access level.");
     if (ROLE_RANK[body.access] > ROLE_RANK[ctx.role]) return jsonError("You cannot restrict a document to a role above your own.", 403);
@@ -100,6 +101,19 @@ export const PATCH = guarded("write", async (request: NextRequest, ctx) => {
     const folder = cleanFolder(body.folder);
     (await db.prepare("UPDATE documents SET folder = ? WHERE id = ? AND workspace_id = ?").run(folder, body.id, ctx.workspaceId));
     (await audit(ctx, "document.moved", body.id, folder ? `Folder: ${folder}` : "Removed from folder"));
+  }
+  if (hasTrust) {
+    if (body.owner !== undefined) await db.prepare("UPDATE documents SET owner = ? WHERE id = ? AND workspace_id = ?").run(cleanFolder(body.owner).slice(0, 80), body.id, ctx.workspaceId);
+    if (body.verify === true) {
+      const days = Math.min(730, Math.max(7, Math.round(Number(body.reviewDays) || 180)));
+      const now = new Date();
+      await db.prepare("UPDATE documents SET verified_at = ?, verified_by = ?, review_by = ? WHERE id = ? AND workspace_id = ?")
+        .run(now.toISOString(), ctx.userName, new Date(now.getTime() + days * 86_400_000).toISOString(), body.id, ctx.workspaceId);
+      (await audit(ctx, "document.verified", body.id, `Review again in ${days} days`));
+    } else if (body.verify === false) {
+      await db.prepare("UPDATE documents SET verified_at = NULL, verified_by = NULL, review_by = NULL WHERE id = ? AND workspace_id = ?").run(body.id, ctx.workspaceId);
+      (await audit(ctx, "document.unverified", body.id));
+    }
   }
   return NextResponse.json({ success: true });
 });

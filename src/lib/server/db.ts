@@ -258,6 +258,19 @@ async function migrate(driver: Driver) {
     created_at TEXT NOT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS workspace_settings (
+    workspace_id TEXT PRIMARY KEY,
+    brand_voice TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS search_log (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    query TEXT NOT NULL,
+    results INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS audit_log (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -350,6 +363,10 @@ async function migrate(driver: Driver) {
   await addColumn(x, "documents", "file_path", "TEXT");
   await addColumn(x, "documents", "source", "TEXT NOT NULL DEFAULT 'upload'");
   await addColumn(x, "documents", "folder", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "documents", "owner", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "documents", "verified_at", "TEXT");
+  await addColumn(x, "documents", "verified_by", "TEXT");
+  await addColumn(x, "documents", "review_by", "TEXT");
   await addColumn(x, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
   await addColumn(x, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(x, "workflow_runs", "workflow_key", "TEXT");

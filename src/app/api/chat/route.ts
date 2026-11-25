@@ -7,6 +7,7 @@ import { buildMessages, friendlyAiError, getModel, type ChatMessage, type ImageA
 import { extractText, IngestError, validateUpload } from "@/lib/server/ingest";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
+import { getSettings } from "@/lib/server/settings";
 import { jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -89,7 +90,8 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   const attachedNote = files.length ? `\n\nAttached: ${files.map(f => f.name).join(", ")}` : "";
 
   let model;
-  try { model = getModel(); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
+  const settings = await getSettings(workspaceId);
+  try { model = getModel(settings.model); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
   let conversationId = input.conversationId;
   if (conversationId && !(await db.prepare("SELECT 1 FROM conversations WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)").get(conversationId, workspaceId, ctx.userId))) {
@@ -112,7 +114,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
     .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice });
   const encoder = new TextEncoder();
   const cid = conversationId;
 

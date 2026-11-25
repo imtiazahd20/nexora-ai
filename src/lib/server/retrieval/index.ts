@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
 import { rankPassages, type RankedPassage } from "@/lib/server/retrieval/lexical";
 import { cosine, fromBuffer, toBuffer } from "@/lib/server/retrieval/embeddings";
@@ -102,7 +103,22 @@ class HybridRetriever implements Retriever {
   }
 }
 
-export const retriever: Retriever = new HybridRetriever();
+/** Records each question (and how many passages it found) so admins can see what people look for and what is missing. */
+class LoggedRetriever implements Retriever {
+  private inner = new HybridRetriever();
+  async search(args: { workspaceId: string; role: Role; query: string; limit?: number }) {
+    const results = await this.inner.search(args);
+    const q = args.query.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (q) {
+      void db.prepare("INSERT INTO search_log (id, workspace_id, query, results, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(randomUUID(), args.workspaceId, q, results.length, new Date().toISOString())
+        .catch(e => console.error("[search_log] failed", e instanceof Error ? e.message : e));
+    }
+    return results;
+  }
+}
+
+export const retriever: Retriever = new LoggedRetriever();
 
 export type Source = { id: string; name: string };
 

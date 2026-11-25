@@ -30,11 +30,18 @@ export const config = {
     baseURL: process.env.OPENAI_BASE_URL?.trim() || undefined,
     /** Tried when the main model is overloaded (503/429). Defaults to a Gemini lite model when using Google's endpoint. */
     fallbackModel: process.env.OPENAI_FALLBACK_MODEL?.trim() || (/googleapis\.com/.test(process.env.OPENAI_BASE_URL || "") ? "gemini-3.1-flash-lite" : ""),
+    /** Extra models an admin may pick in Governance (comma-separated OPENAI_MODELS). */
+    extraModels: (process.env.OPENAI_MODELS || "").split(",").map(m => m.trim()).filter(Boolean),
     /** "auto" = OpenAI embeddings when a key is set, otherwise the built-in offline embeddings. */
     embeddings: (process.env.NEXORA_EMBEDDINGS?.trim().toLowerCase() || "auto") as "auto" | "local" | "openai",
     embeddingModel: process.env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small"
   }
 };
+
+/** Models an admin can choose from: the default, the backup, and any listed in OPENAI_MODELS. */
+export function allowedModels(): string[] {
+  return Array.from(new Set([config.ai.model, config.ai.fallbackModel, ...config.ai.extraModels].filter(Boolean)));
+}
 
 /** Public, non-secret view of the AI setup. Safe to send to the browser. */
 export function aiStatus() {

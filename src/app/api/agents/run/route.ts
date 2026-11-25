@@ -5,6 +5,7 @@ import db, { parseJsonArray } from "@/lib/server/db";
 import { buildMessages, friendlyAiError, getModel } from "@/lib/server/ai";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
+import { getSettings } from "@/lib/server/settings";
 import { jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -34,10 +35,11 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   const context = useKnowledge ? await retriever.search({ workspaceId, role: ctx.role, query: task }) : [];
   const sources = uniqueSources(context);
   try {
-    const model = getModel();
+    const settings = await getSettings(workspaceId);
+    const model = getModel(settings.model);
     const output = await model.complete(buildMessages({
       system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.`,
-      prompt: task, context, useKnowledge
+      prompt: task, context, useKnowledge, brandVoice: settings.brandVoice
     }));
     const run = { id: randomUUID(), task, output, status: "completed", sources, createdAt: new Date().toISOString() };
     (await db.prepare("INSERT INTO agent_runs (id, agent_id, workspace_id, task, output, status, sources, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")

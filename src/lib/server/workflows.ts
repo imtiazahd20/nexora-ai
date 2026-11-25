@@ -1,3 +1,4 @@
+import { getSettings } from "@/lib/server/settings";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
@@ -127,10 +128,11 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         state.sources = uniqueSources(found);
         steps[i].detail = `${found.length} passage${found.length === 1 ? "" : "s"} from ${state.sources.length} source${state.sources.length === 1 ? "" : "s"}`;
       } else if (def.type === "ai") {
-        const model = getModel();
+        const settings = await getSettings(ctx.workspaceId);
+        const model = getModel(settings.model);
         const context = state.passages as unknown as RankedPassage[];
         const prompt = state.last ? `${state.input}\n\nOutput of the previous step:\n${state.last}` : state.input;
-        state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context }));
+        state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice }));
         steps[i].detail = `${state.last.length} characters written`;
       } else if (def.type === "approval") {
         const approval = (await createApproval({

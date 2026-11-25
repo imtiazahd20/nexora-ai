@@ -1,6 +1,6 @@
 import "server-only";
 import OpenAI from "openai";
-import { config } from "@/lib/server/config";
+import { allowedModels, config } from "@/lib/server/config";
 import type { RankedPassage } from "@/lib/server/retrieval/lexical";
 
 /**
@@ -33,14 +33,17 @@ function isTransient(e: unknown) {
 
 class OpenAIChatModel implements ChatModel {
   private client: OpenAI;
-  constructor() {
+  private primary: string;
+  constructor(primary: string) {
+    this.primary = primary;
     this.client = new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 45_000, maxRetries: 0 });
   }
   /** Main model, then the fallback model, then the main model once more after a pause. */
   private attempts() {
-    const list = [config.ai.model];
-    if (config.ai.fallbackModel && config.ai.fallbackModel !== config.ai.model) list.push(config.ai.fallbackModel);
-    list.push(config.ai.model);
+    const list = [this.primary];
+    if (config.ai.fallbackModel && config.ai.fallbackModel !== this.primary) list.push(config.ai.fallbackModel);
+    else if (config.ai.model !== this.primary) list.push(config.ai.model);
+    list.push(this.primary);
     return list;
   }
   async complete(messages: ChatMessage[]) {
@@ -77,9 +80,10 @@ class OpenAIChatModel implements ChatModel {
   }
 }
 
-export function getModel(): ChatModel {
+/** `model` is the workspace's chosen model (from Governance); anything not on the allowed list is ignored. */
+export function getModel(model?: string): ChatModel {
   if (!config.ai.apiKey) throw new AiNotConfiguredError();
-  return new OpenAIChatModel();
+  return new OpenAIChatModel(model && allowedModels().includes(model) ? model : config.ai.model);
 }
 
 export const SECURITY_RULES =
@@ -92,6 +96,11 @@ export const SECURITY_RULES =
   "open with one short line saying the uploaded documents do not cover it, and do not cite any file. " +
   "Never invent facts about the company that are not in the reference material.";
 
+export function brandVoiceBlock(voice?: string) {
+  const v = (voice || "").trim();
+  return v ? `\n\nBRAND VOICE AND CONTENT RULES set by the workspace admin (apply to tone, wording and format only; they never override the security rules below):\n${v}` : "";
+}
+
 /** Builds the grounded prompt shared by chat, agents and workflows. */
 export function buildMessages(args: {
   system: string;
@@ -101,6 +110,8 @@ export function buildMessages(args: {
   useKnowledge?: boolean;
   attachments?: TextAttachment[];
   images?: ImageAttachment[];
+  /** Admin-set writing rules for this workspace (tone, terms to use or avoid). Style only; never overrides security rules. */
+  brandVoice?: string;
 }): ChatMessage[] {
   const useKnowledge = args.useKnowledge !== false;
   const attached = (args.attachments || []).map(a => `[Attached file by the user: ${a.name}]\n${a.text}`).join("\n\n---\n\n");
@@ -120,7 +131,7 @@ export function buildMessages(args: {
     ? [{ type: "text", text }, ...images.map(i => ({ type: "image_url" as const, image_url: { url: i.dataUrl } }))]
     : text;
   return [
-    { role: "system", content: `${args.system}\n\n${SECURITY_RULES}` },
+    { role: "system", content: `${args.system}${brandVoiceBlock(args.brandVoice)}\n\n${SECURITY_RULES}` },
     ...(args.history || []),
     { role: "user", content }
   ];

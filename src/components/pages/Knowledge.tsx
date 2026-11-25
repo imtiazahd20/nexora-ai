@@ -1,11 +1,17 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { AlertCircle, Brain, Check, Eye, FileText, FolderOpen, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, BadgeCheck, BarChart3, Brain, Check, Clock, Eye, FileText, FolderOpen, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { api, formatBytes, prettyDate, remove, sendJson } from "@/lib/client/api";
 import { ROLES, ROLE_LABEL, ROLE_RANK, type Role } from "@/lib/permissions";
 import { Empty, InlineError, Modal, ModalHead, PageIntro } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import type { DocumentSummary } from "@/lib/types";
+
+type Insights = { total: number; withoutResults: number; averagePassages: number; top: { query: string; count: number }[]; missing: { query: string; count: number }[] };
+type Trust = "verified" | "review" | "unverified";
+const trustOf = (d: DocumentSummary): Trust => d.verifiedAt ? (d.reviewBy && new Date(d.reviewBy) < new Date() ? "review" : "verified") : "unverified";
+const TRUST_LABEL: Record<Trust, string> = { verified: "Verified", review: "Review due", unverified: "Not verified" };
 
 type QueueItem = { key: string; name: string; status: "uploading" | "done" | "error"; message?: string };
 type Preview = { id: string; name: string; mimeType: string; size: number; createdAt: string; preview: string; characters: number };
@@ -35,6 +41,12 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
   const [folder, setFolder] = useState("");
   const [folderFilter, setFolderFilter] = useState("");
   const uploading = queue.some(q => q.status === "uploading");
+  const [trustDoc, setTrustDoc] = useState<DocumentSummary | null>(null);
+  const [trustOwner, setTrustOwner] = useState("");
+  const [trustDays, setTrustDays] = useState(180);
+  const [insights, setInsights] = useState<Insights | null>(null);
+  const isAdmin = ctx.can("manage");
+  useEffect(() => { if (isAdmin) api<Insights>("/api/search/insights").then(setInsights).catch(() => {}); }, [isAdmin, ctx.docs.length]);
 
   async function upload(files: FileList | File[] | null) {
     const list = Array.from(files || []);
@@ -82,12 +94,22 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
     catch (e) { setError(e instanceof Error ? e.message : "Could not change folder."); }
   }
 
+  function openTrust(d: DocumentSummary) { setTrustDoc(d); setTrustOwner(d.owner || ""); setTrustDays(180); }
+  async function saveTrust(verify: boolean) {
+    if (!trustDoc) return;
+    try {
+      await sendJson("/api/documents", { id: trustDoc.id, owner: trustOwner, verify, reviewDays: trustDays }, "PATCH");
+      setTrustDoc(null); await ctx.refresh(); ctx.notify(verify ? "Document marked as verified." : "Verification removed.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not update verification."); }
+  }
+
   async function changeAccess(id: string, value: Role) {
     try { await sendJson("/api/documents", { id, access: value }, "PATCH"); await ctx.refresh(); ctx.notify("Access updated."); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not change access."); }
   }
 
   const canWrite = ctx.can("write");
+  const reviewDue = docs.filter(d => trustOf(d) === "review").length;
   const search = ctx.stats.search;
   const folders = useMemo(() => Array.from(new Set(docs.map(d => d.folder || "").filter(Boolean))).sort((a, b) => a.localeCompare(b)), [docs]);
   const filtered = useMemo(() => docs.filter(d =>
@@ -129,6 +151,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         </div>
       )}
 
+      {reviewDue > 0 && <div className="warning-strip"><Clock size={17} /><span><strong>{reviewDue} document{reviewDue === 1 ? " needs" : "s need"} a review.</strong> Their review date has passed, so the answers built on them may be out of date. Open the Trust badge to verify them again.</span></div>}
       <datalist id="folder-options">{folders.map(f => <option key={f} value={f} />)}</datalist>
       <div className="panel document-panel">
         <div className="panel-head">
@@ -141,11 +164,13 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         {filtered.length ? (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Document</th><th>Folder</th><th>Passages</th><th>Access</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Document</th><th>Trust</th><th>Folder</th><th>Passages</th><th>Access</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {filtered.map(d => (
                   <tr key={d.id}>
                     <td><button className="doc-cell doc-link" onClick={() => openPreview(d.id)}><div className="file-icon"><FileText size={17} /></div><div><strong>{d.name}</strong><small>{d.source === "upload" ? `${typeLabel(d.name, d.mimeType)} · ${formatBytes(d.size)}` : <><Plug size={11} /> synced from {d.source}</>}</small></div></button></td>
+                    <td>{(() => { const t = trustOf(d); const badge = <span className={`trust-badge ${t}`} title={d.verifiedAt ? `Verified by ${d.verifiedBy || "someone"} on ${prettyDate(d.verifiedAt)}${d.owner ? ` · owner ${d.owner}` : ""}` : d.owner ? `Owner ${d.owner}` : "Nobody has verified this document yet"}>{t === "verified" ? <BadgeCheck size={13} /> : t === "review" ? <Clock size={13} /> : null}{TRUST_LABEL[t]}</span>;
+                      return canWrite ? <button className="trust-btn" onClick={() => openTrust(d)} aria-label={`Verification for ${d.name}`}>{badge}</button> : badge; })()}</td>
                     <td>{canWrite
                       ? <input className="form-input folder-input" list="folder-options" maxLength={40} aria-label={`Folder for ${d.name}`} placeholder="—" defaultValue={d.folder || ""} key={`${d.id}-${d.folder || ""}`}
                           onBlur={e => { if (e.target.value.trim() !== (d.folder || "")) changeFolder(d.id, e.target.value); }}
@@ -186,7 +211,38 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         ) : <p className="muted-note">No matching passages. The AI would answer without company sources and say so.</p>)}
       </div>
 
+      {isAdmin && insights && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Search insights</h3><p>What people looked for in the last 30 days. Only admins see this.</p></div><BarChart3 size={18} className="muted-icon" /></div>
+          <div className="insight-tiles">
+            <div className="usage-tile"><strong>{insights.total}</strong><span>Searches</span></div>
+            <div className="usage-tile"><strong>{insights.withoutResults}</strong><span>Found nothing</span></div>
+            <div className="usage-tile"><strong>{insights.averagePassages}</strong><span>Passages per search</span></div>
+          </div>
+          <div className="insight-lists">
+            <div><h4>Most asked</h4>{insights.top.length ? <ul>{insights.top.map(q => <li key={q.query}><span>{q.query}</span><b>{q.count}×</b></li>)}</ul> : <p className="muted-note">No searches yet.</p>}</div>
+            <div><h4>Not answered by your documents</h4>{insights.missing.length ? <ul>{insights.missing.map(q => <li key={q.query}><span>{q.query}</span><b>{q.count}×</b></li>)}</ul> : <p className="muted-note">Every search found something.</p>}</div>
+          </div>
+        </div>
+      )}
+
       <div className="info-strip"><ShieldCheck size={17} /><span><strong>How search works:</strong> every question is matched two ways at once — by exact words (BM25) and by meaning (embeddings) — and the results are merged. Without an AI key the meaning side uses a built-in offline model that understands common business vocabulary; with a key it upgrades to OpenAI embeddings automatically. Files stay in your project folder.</span></div>
+
+      {trustDoc && (
+        <Modal onClose={() => setTrustDoc(null)} label={`Verify ${trustDoc.name}`}>
+          <ModalHead eyebrow="Trusted knowledge" icon={<BadgeCheck size={13} />} title="Verify this document" subtitle={trustDoc.name} onClose={() => setTrustDoc(null)} />
+          <label className="field-label" htmlFor="tr-owner">Owner <span className="char-count">who keeps it up to date</span></label>
+          <input id="tr-owner" className="form-input" maxLength={80} value={trustOwner} onChange={e => setTrustOwner(e.target.value)} placeholder="e.g. HR team" />
+          <label className="field-label" htmlFor="tr-days">Review again in</label>
+          <select id="tr-days" className="form-input" value={trustDays} onChange={e => setTrustDays(Number(e.target.value))}>
+            {[30, 90, 180, 365].map(n => <option key={n} value={n}>{n} days</option>)}</select>
+          <div className="modal-actions">
+            {trustDoc.verifiedAt && <button className="secondary-btn" onClick={() => saveTrust(false)}>Remove verification</button>}
+            <button className="primary-btn" onClick={() => saveTrust(true)}><BadgeCheck size={16} /> {trustDoc.verifiedAt ? "Verify again" : "Mark as verified"}</button>
+          </div>
+          <div className="modal-hint"><ShieldCheck size={14} /> Verified means a person checked that this document is correct and current. After the review date it is flagged until someone verifies it again.</div>
+        </Modal>
+      )}
 
       {preview && (
         <Modal onClose={() => setPreview(null)} label={`Preview of ${preview.name}`} className="wide-modal">

@@ -22,7 +22,7 @@ const CONTROLS: Control[] = [
   { icon: <Lock />, title: "Encryption, backups & key management", status: "Planned", text: "Encryption at rest, managed keys, backups and deletion workflows. Data is currently stored unencrypted in local SQLite." }
 ];
 
-type Tab = "controls" | "team" | "audit";
+type Tab = "controls" | "team" | "ai" | "audit";
 
 export default function Governance({ ctx }: { ctx: AppContext }) {
   const ai = ctx.stats.ai;
@@ -32,7 +32,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
     <div className="page-stack">
       <PageIntro eyebrow="Trust & control" tone="lime" title="Governance" text="Who can do what, what the AI may see, and a record of everything that happened." />
       <div className="tabs" role="tablist" aria-label="Governance sections">
-        {([["controls", "Controls"], ["team", "Team & roles"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
+        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -53,6 +53,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
         <div className="warning-strip"><ShieldCheck size={17} /><span><strong>Before real company data:</strong> this is a prototype. Keep it on your own computer, do not expose it to the internet, and avoid regulated or highly confidential documents until SSO, encryption and a security review are done.</span></div>
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
+      {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
     </div>
   );
@@ -141,5 +142,49 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
           <tbody>{events.map(e => <tr key={e.id}><td>{prettyDateTime(e.createdAt)}</td><td>{e.userName || "system"}</td><td><code>{e.action}</code></td><td>{e.target}{e.detail && <div className="cell-sub">{e.detail}</div>}</td></tr>)}</tbody></table></div>
       ) : <Empty text="Nothing recorded yet." />}
     </div>
+  );
+}
+
+function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
+  const [data, setData] = useState<{ model: string; brandVoice: string; models: string[]; defaultModel: string } | null>(null);
+  const [model, setModel] = useState("");
+  const [voice, setVoice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<{ model: string; brandVoice: string; models: string[]; defaultModel: string }>("/api/settings")
+      .then(d => { setData(d); setModel(d.model); setVoice(d.brandVoice); })
+      .catch(e => setError(e instanceof Error ? e.message : "Could not load settings."));
+  }, []);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError("");
+    try { await sendJson("/api/settings", { model, brandVoice: voice }, "PUT"); ctx.notify("AI settings saved."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not save."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <form className="panel" onSubmit={save}>
+      <div className="panel-head"><div><h3>AI settings</h3><p>{isAdmin ? "Applies to the assistant, agents, workflows and teams in this workspace." : "Only an admin can change these settings."}</p></div></div>
+      <InlineError message={error} onDismiss={() => setError("")} />
+      {!data ? <p className="muted-note"><Loader2 size={14} className="spin" /> Loading…</p> : (
+        <div className="settings-grid">
+          <div>
+            <label className="field-label" htmlFor="ai-model">AI model</label>
+            <select id="ai-model" className="form-input" disabled={!isAdmin} value={model} onChange={e => setModel(e.target.value)}>
+              <option value="">Default ({data.defaultModel})</option>
+              {data.models.filter(m => m !== data.defaultModel).map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <p className="muted-note">If the chosen model is busy, NEXORA retries automatically on a backup. More models can be offered by listing them in the OPENAI_MODELS setting.</p>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="ai-voice">Brand voice and content rules <span className="char-count">{voice.length}/1500</span></label>
+            <textarea id="ai-voice" className="form-input" disabled={!isAdmin} maxLength={1500} value={voice} onChange={e => setVoice(e.target.value)}
+              placeholder={"e.g. Friendly but professional. Use plain English. Say “team members”, not “resources”. Never promise delivery dates. End emails with “Best regards, the Acme team”."} />
+            <p className="muted-note">Every answer, draft and report follows these rules. They change tone and wording only and never override security rules.</p>
+          </div>
+          {isAdmin && <div><button className="primary-btn" disabled={busy}>{busy ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Save settings</button></div>}
+        </div>
+      )}
+    </form>
   );
 }

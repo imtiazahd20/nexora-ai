@@ -16,18 +16,18 @@ const PHASES: Phase[] = [
   { n: 2, title: "Intelligent enterprise search and knowledge", status: "Prototype", tone: "prototype", text: "Semantic retrieval, embeddings, document permissions and trustworthy knowledge.",
     items: [
       D("Hybrid keyword (BM25) + meaning (embeddings) ranking"), D("OpenAI embeddings when a key is set; built-in offline embeddings otherwise"), D("Permission-aware search (document access levels)"),
-      N("Vector database (pgvector) for large collections", "Elastic"), N("Trained embeddings, relevance tuning, personalization and search analytics", "Coveo, Elastic"),
-      N("Verified knowledge: content owners, review dates, “verified” badge, stale-content alerts", "Guru"),
+      N("Vector database (pgvector) for large collections", "Elastic"), D("Search insights for admins: most-asked questions and questions your documents cannot answer"), N("Trained embeddings, relevance tuning and personalization", "Coveo, Elastic"),
+      D("Verified knowledge: owners, review dates, “verified” badge and a review-due warning"),
       D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
       N("Longer-term conversation memory")] },
   { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [
       D("Team lead plans, agents hand work to each other, one combined answer"), D("Proposed actions land in an approval inbox"),
       N("Agents calling tools directly while they think", "Product guide"), N("Parallel agents and long-running background jobs"),
-      N("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement", "Product guide"),
-      N("Model selection and routing (choose model per task, cost or speed); Claude, Gemini, OpenAI and open-source models", "Product guide, Onyx"),
+      D("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement (one-click install)"),
+      D("Model picker: an admin chooses the workspace model; automatic backup when busy"), N("Routing by task, cost or speed; Claude and open-source models", "Product guide, Onyx"),
       N("Agent tracing, testing and performance monitoring", "IBM watsonx, CrewAI"),
-      N("Governed content generation: brand voice, style rules, approved templates, content guardrails", "WRITER")] },
+      D("Brand voice and content rules that every answer follows"), N("Approved templates and content guardrails such as blocked terms", "WRITER")] },
   { n: 4, title: "Enterprise integrations and automation", status: "Prototype", tone: "prototype", text: "Connect business applications, keep their knowledge in sync and automate real work.",
     items: [
       D("Slack, Jira, Google Workspace, Microsoft 365, Salesforce, SAP: sandbox drivers with sample data"), D("Sync into knowledge with per-item access levels"),

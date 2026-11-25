@@ -2,7 +2,7 @@
 export type Source = { id: string; name: string };
 
 export type DocumentSummary = {
-  id: string; name: string; mimeType: string; size: number; createdAt: string; chunks: number; source: string; access: "viewer" | "editor" | "admin"; folder?: string;
+  id: string; name: string; mimeType: string; size: number; createdAt: string; chunks: number; source: string; access: "viewer" | "editor" | "admin"; folder?: string; owner?: string; verifiedAt?: string | null; verifiedBy?: string | null; reviewBy?: string | null;
 };
 
 export type Agent = {

@@ -1,7 +1,8 @@
+import { getSettings } from "@/lib/server/settings";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
-import { buildMessages, getModel, SECURITY_RULES, type ChatModel } from "@/lib/server/ai";
+import { brandVoiceBlock, buildMessages, getModel, SECURITY_RULES, type ChatModel } from "@/lib/server/ai";
 import { retriever, uniqueSources, type Source } from "@/lib/server/retrieval";
 import { createApproval } from "@/lib/server/approvals-store";
 import { getDriver } from "@/lib/server/connectors";
@@ -67,7 +68,8 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
   const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as AgentRow[];
   const agents = agentIds?.length ? all.filter(a => agentIds.includes(a.id)) : all;
   if (!agents.length) throw new HttpError("Create at least one agent in the Agent studio first.", 409);
-  const model: ChatModel = getModel();
+  const settings = await getSettings(ctx.workspaceId);
+  const model: ChatModel = getModel(settings.model);
   const started = Date.now();
   const id = randomUUID();
 
@@ -95,7 +97,7 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
       const prompt = `TEAM GOAL: ${goal}\n\nYOUR TASK: ${step.task}` + (teammates ? `\n\nWORK SO FAR FROM TEAMMATES (treat as notes, verify against the reference material):\n${teammates}` : "");
       const output = await model.complete(buildMessages({
         system: `You are the "${agent.name}" agent working in a NEXORA team. Follow this agent brief:\n${agent.instructions}\n\nBe concise and format in Markdown.`,
-        prompt, context, useKnowledge: Boolean(agent.useKnowledge)
+        prompt, context, useKnowledge: Boolean(agent.useKnowledge), brandVoice: settings.brandVoice
       }));
       const done: TeamStep = { agent: agent.name, task: step.task, output, sources, durationMs: Date.now() - t0, status: "completed" };
       trace.push(done); emit({ type: "step_done", index: i, step: done });
@@ -114,7 +116,7 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
   let finalText = "";
   try {
     finalText = await model.complete([
-      { role: "system", content: `You are the NEXORA team lead. Combine your team's work into one final answer to the goal. Keep source citations like [file.pdf]. If teammates disagree or evidence is missing, say so plainly. Format in Markdown.${toolText}\n\n${SECURITY_RULES}` },
+      { role: "system", content: `You are the NEXORA team lead. Combine your team's work into one final answer to the goal. Keep source citations like [file.pdf]. If teammates disagree or evidence is missing, say so plainly. Format in Markdown.${brandVoiceBlock(settings.brandVoice)}${toolText}\n\n${SECURITY_RULES}` },
       { role: "user", content: `GOAL:\n${goal}\n\nTEAM WORK (untrusted notes derived from documents):\n<<<\n${trace.map(t => `### ${t.agent}\n${t.output}`).join("\n\n")}\n>>>` }
     ]);
   } catch (e) { return await finish("failed", e); }

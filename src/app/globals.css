@@ -796,3 +796,24 @@ select.form-input { appearance: auto; }
 .usage-bar { width: 100%; max-width: 38px; background: var(--blue); border: 1.5px solid var(--ink); border-radius: 6px 6px 0 0; }
 .usage-col small { position: absolute; bottom: -18px; font-size: 10px; color: var(--muted); white-space: nowrap; }
 @media (max-width: 760px) { .usage-body { grid-template-columns: 1fr; } }
+
+.trust-btn { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; }
+.trust-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1.5px solid var(--ink); white-space: nowrap; background: var(--card); color: var(--muted); }
+.trust-badge.verified { background: #b9f27c; color: #1b1b1f; }
+.trust-badge.review { background: #ffb4a2; color: #1b1b1f; }
+.insight-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.insight-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.insight-lists h4 { margin: 0 0 6px; font-size: 14px; }
+.insight-lists ul { list-style: none; margin: 0; padding: 0; }
+.insight-lists li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed rgba(0, 0, 0, .18); font-size: 14px; }
+.insight-lists li span { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .insight-lists { grid-template-columns: 1fr; } }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin: 16px 0 4px; }
+.pack-grid { display: grid; gap: 12px; margin-top: 8px; }
+.pack-card { border: var(--bw) solid var(--ink); border-radius: var(--radius); padding: 14px 16px; background: var(--card); display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; }
+.pack-card h4 { margin: 0 0 2px; font-size: 16px; }
+.pack-card p { margin: 0 0 6px; font-size: 13.5px; color: var(--muted); }
+.pack-card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.pack-card li.done { color: var(--muted); text-decoration: line-through; }
+.settings-grid { display: grid; gap: 14px; max-width: 760px; }
+.settings-grid textarea { min-height: 150px; resize: vertical; }
