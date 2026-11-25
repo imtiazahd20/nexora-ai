@@ -77,3 +77,14 @@ export type Connector = {
 export type ActionLogEntry = {
   id: string; connectorId: string; action: string; params: Record<string, string>; result: { id: string; summary: string }; mode: string; createdAt: string;
 };
+
+export type FeedbackCategory = "idea" | "bug" | "praise";
+export type FeedbackStatus = "new" | "planned" | "done";
+export type FeedbackPerson = { id: string; name: string; role: string };
+export type FeedbackMessage = {
+  id: string; userId: string; userName: string; category: FeedbackCategory; status: FeedbackStatus; body: string;
+  mentions: { id: string; name: string }[]; createdAt: string; likes: number; liked: boolean;
+};
+export type FeedbackData = { messages: FeedbackMessage[]; people: FeedbackPerson[]; canTriage: boolean };
+export type AppNotification = { id: string; kind: string; title: string; body: string; link: string; readAt: string | null; createdAt: string };
+export type NotificationData = { items: AppNotification[]; unread: number };

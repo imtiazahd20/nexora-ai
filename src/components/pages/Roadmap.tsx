@@ -41,7 +41,7 @@ const PHASES: Phase[] = [
       N("Advanced workflow builder: conditions, branching, schedules, triggers, retries, versioning, run tracing, visual canvas", "Product guide, Dify, Zapier")] },
   { n: 5, title: "Commercial SaaS", status: "Partly built", tone: "prototype", text: "Multi-tenancy, enterprise administration, analytics and deployment.",
     items: [
-      D("Sign-in, roles (viewer / editor / admin) and separate workspaces"), D("Audit log and team management"), D("Invitation emails with a one-time set-password link (needs email settings)"),
+      D("Sign-in, roles (viewer / editor / admin) and separate workspaces"), D("Audit log and team management"), D("Product Feedback: team chat with @tags, categories, statuses and a notification bell"), D("Invitation emails with a one-time set-password link (needs email settings)"),
       N("Password reset, single sign-on (SAML / OIDC) with your identity provider"), N("Encryption at rest, backups, billing, cloud deployment, monitoring"),
       N("Usage and cost analytics: tokens, spend, productivity, workflow completion, agent performance", "Product guide"),
       N("Share agents, knowledge spaces and workflows across teams with access controls", "Product guide"),

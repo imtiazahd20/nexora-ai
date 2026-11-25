@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bot, BrainCircuit, Check, ClipboardCheck, KeyRound, LayoutDashboard, Library, LogOut, Map as MapIcon, Menu, MessageSquare, Moon,
+  Bell, Bot, BrainCircuit, Check, ClipboardCheck, KeyRound, LayoutDashboard, Library, LogOut, Map as MapIcon, Menu, MessageSquare, MessageSquarePlus, Moon,
   PanelLeftClose, PanelLeftOpen, Plug, Plus, ShieldCheck, Sun, Users, Workflow, Zap
 } from "lucide-react";
-import { api, ApiError, sendJson } from "@/lib/client/api";
+import { api, ApiError, prettyDateTime, sendJson } from "@/lib/client/api";
 import { can as canDo, ROLE_LABEL, type Permission } from "@/lib/permissions";
-import type { Agent, DocumentSummary, SessionInfo, Stats } from "@/lib/types";
+import type { Agent, DocumentSummary, NotificationData, SessionInfo, Stats } from "@/lib/types";
 import { Modal, ModalHead, Watermark } from "@/components/ui";
 import Auth from "@/components/Auth";
 import Teams from "@/components/pages/Teams";
@@ -20,8 +20,9 @@ import Workflows from "@/components/pages/Workflows";
 import Integrations from "@/components/pages/Integrations";
 import Governance from "@/components/pages/Governance";
 import Roadmap from "@/components/pages/Roadmap";
+import Feedback from "@/components/pages/Feedback";
 
-export type Page = "overview" | "assistant" | "knowledge" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap";
+export type Page = "overview" | "assistant" | "knowledge" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap" | "feedback";
 
 const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
@@ -33,6 +34,7 @@ const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: strin
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Manage" },
   { id: "integrations", label: "Integrations", icon: Plug, group: "Manage" },
   { id: "governance", label: "Governance", icon: ShieldCheck, group: "Manage" },
+  { id: "feedback", label: "Product Feedback", icon: MessageSquarePlus, group: "Manage" },
   { id: "roadmap", label: "Roadmap", icon: MapIcon, group: "Manage" }
 ];
 const PAGES = NAV.map(n => n.id);
@@ -91,6 +93,17 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
   const [toast, setToast] = useState("");
   const [agentDraft, setAgentDraft] = useState<AgentDraft | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [notes, setNotes] = useState<NotificationData>({ items: [], unread: 0 });
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
+  const loadNotes = useCallback(async () => { try { setNotes(await api<NotificationData>("/api/notifications")); } catch { /* the bell just keeps its last state */ } }, []);
+  useEffect(() => { loadNotes(); const t = setInterval(loadNotes, 30000); return () => clearInterval(t); }, [loadNotes]);
+  useEffect(() => {
+    if (!bellOpen) return;
+    const close = (e: MouseEvent) => { if (bellRef.current && !bellRef.current.contains(e.target as Node)) setBellOpen(false); };
+    document.addEventListener("mousedown", close); return () => document.removeEventListener("mousedown", close);
+  }, [bellOpen]);
+  const readNotes = async (ids?: string[]) => { try { await sendJson("/api/notifications", ids ? { ids } : {}); } catch { /* ignore */ } await loadNotes(); };
   const mainRef = useRef<HTMLDivElement>(null);
 
   // Navigation uses the URL hash (#knowledge, #agents …) so refresh and the browser Back button work.
@@ -250,6 +263,22 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
             <button className="icon-btn" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            <div className="menu-wrap" ref={bellRef}>
+              <button className="icon-btn bell-btn" onClick={() => { setBellOpen(v => !v); loadNotes(); }} aria-haspopup="true" aria-expanded={bellOpen} aria-label={`Notifications${notes.unread ? `, ${notes.unread} unread` : ""}`}>
+                <Bell size={18} />{notes.unread > 0 && <span className="bell-badge">{notes.unread > 9 ? "9+" : notes.unread}</span>}
+              </button>
+              {bellOpen && (
+                <div className="dropdown notif-panel" role="region" aria-label="Notifications">
+                  <div className="dropdown-head notif-head"><strong>Notifications</strong>{notes.unread > 0 && <button className="text-btn" onClick={() => readNotes()}>Mark all as read</button>}</div>
+                  {notes.items.length === 0 && <p className="muted-note notif-empty">Nothing yet. You will see it here when someone tags you.</p>}
+                  {notes.items.map(n => (
+                    <button key={n.id} className={`notif-item ${n.readAt ? "" : "unread"}`} onClick={() => { setBellOpen(false); if (!n.readAt) readNotes([n.id]); if (PAGES.includes(n.link as Page)) go(n.link as Page); }}>
+                      <span><strong>{n.title}</strong>{n.body && <small>{n.body.length > 90 ? `${n.body.slice(0, 90)}…` : n.body}</small>}<small>{prettyDateTime(n.createdAt)}</small></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="menu-wrap" ref={menuRef}>
               <button className="top-avatar" onClick={() => setMenuOpen(v => !v)} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Account menu">{initial}</button>
               {menuOpen && (
@@ -284,6 +313,7 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           <div hidden={page !== "workflows"}><Workflows ctx={ctx} active={page === "workflows"} /></div>
           {page === "integrations" && <Integrations ctx={ctx} />}
           {page === "governance" && <Governance ctx={ctx} />}
+          {page === "feedback" && <Feedback ctx={ctx} />}
           {page === "roadmap" && <Roadmap />}
         </div>
       </section>

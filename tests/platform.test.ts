@@ -256,3 +256,33 @@ describe("batch 1 features", () => {
     expect(other).toBeFalsy();
   });
 });
+
+describe("product feedback and notifications", () => {
+  it("notifies tagged people (not the author), keeps workspaces apart and lets only the owner read their bell", async () => {
+    const fb = await import("@/lib/server/feedback");
+    const now = new Date().toISOString();
+    for (const [id, name] of [["u-sara", "Sara Rahman"], ["u-sar", "Sar"]]) {
+      await m.db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, 'x', ?)").run(id, `${id}@x.test`, name, now);
+      await m.db.prepare("INSERT INTO memberships (user_id, workspace_id, role) VALUES (?, 'ws-a', 'editor')").run(id);
+    }
+    const people = await fb.listPeople("ws-a");
+    expect(fb.findMentions("hi @Sara Rahman, and @Sar!", people).map(p => p.id).sort()).toEqual(["u-sar", "u-sara"]);
+    expect(fb.findMentions("email me@Sara Rahman.com", people)).toHaveLength(0);
+    const { id, mentions } = await fb.createFeedback({ workspaceId: "ws-a", userId: "u-admin", userName: "Ada Admin", category: "idea", body: "Please check this @Sara Rahman and @Ada Admin" });
+    expect(mentions.map(p => p.id)).toContain("u-sara");
+    const sara = await fb.listNotifications("ws-a", "u-sara");
+    expect(sara.unread).toBe(1);
+    expect((await fb.listNotifications("ws-a", "u-admin")).unread).toBe(0); // no self-notification
+    expect((await fb.listNotifications("ws-b", "u-sara")).unread).toBe(0);
+    await fb.markRead("ws-a", "u-admin", [sara.items[0] ? (sara.items[0] as unknown as { id: string }).id : ""]);
+    expect((await fb.listNotifications("ws-a", "u-sara")).unread).toBe(1); // someone else cannot clear it
+    await fb.markRead("ws-a", "u-sara");
+    expect((await fb.listNotifications("ws-a", "u-sara")).unread).toBe(0);
+    expect(await fb.toggleLike("ws-a", id, "u-sara")).toBe(true);
+    expect((await fb.listFeedback("ws-a", "u-sara"))[0].liked).toBe(true);
+    expect(await fb.toggleLike("ws-b", id, "u-b")).toBe(false);
+    expect(await fb.setStatus("ws-a", id, "planned")).toBe(true);
+    expect((await fb.listNotifications("ws-a", "u-admin")).unread).toBe(1); // author told about status
+    expect(await fb.listFeedback("ws-b", "u-b")).toHaveLength(0);
+  });
+});
