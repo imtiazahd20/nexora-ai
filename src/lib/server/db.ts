@@ -282,6 +282,36 @@ async function migrate(driver: Driver) {
     mentions TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS company_memory (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    fact TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tickets (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    suggestion TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS ticket_replies (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS ai_usage (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,

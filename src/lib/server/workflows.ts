@@ -162,7 +162,7 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         const tries = 1 + Math.min(3, Math.max(0, def.retries || 0));
         for (let attempt = 1; ; attempt++) {
           try {
-            state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms }));
+            state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms }));
             steps[i].attempts = attempt;
             break;
           } catch (err) {

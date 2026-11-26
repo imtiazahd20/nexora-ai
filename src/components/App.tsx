@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bell, Bot, BrainCircuit, Check, ClipboardCheck, KeyRound, LayoutDashboard, Library, LogOut, Map as MapIcon, Menu, MessageSquare, MessageSquarePlus, Moon,
+  Bell, Bot, BrainCircuit, Check, ClipboardCheck, Headset, KeyRound, LayoutDashboard, Library, LogOut, Map as MapIcon, Menu, MessageSquare, MessageSquarePlus, Moon,
   PanelLeftClose, PanelLeftOpen, Plug, Plus, ShieldCheck, Sun, Users, Workflow, Zap
 } from "lucide-react";
 import { api, ApiError, prettyDateTime, sendJson } from "@/lib/client/api";
@@ -21,8 +21,9 @@ import Integrations from "@/components/pages/Integrations";
 import Governance from "@/components/pages/Governance";
 import Roadmap from "@/components/pages/Roadmap";
 import Feedback from "@/components/pages/Feedback";
+import ServiceDesk from "@/components/pages/ServiceDesk";
 
-export type Page = "overview" | "assistant" | "knowledge" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap" | "feedback";
+export type Page = "overview" | "assistant" | "knowledge" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap" | "feedback" | "tickets";
 
 const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
@@ -34,6 +35,7 @@ const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: strin
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Manage" },
   { id: "integrations", label: "Integrations", icon: Plug, group: "Manage" },
   { id: "governance", label: "Governance", icon: ShieldCheck, group: "Manage" },
+  { id: "tickets", label: "Service desk", icon: Headset, group: "Manage" },
   { id: "feedback", label: "Feedback (Internal)", icon: MessageSquarePlus, group: "Manage" },
   { id: "roadmap", label: "Roadmap", icon: MapIcon, group: "Manage" }
 ];
@@ -314,6 +316,7 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           {page === "integrations" && <Integrations ctx={ctx} />}
           {page === "governance" && <Governance ctx={ctx} />}
           {page === "feedback" && <Feedback ctx={ctx} />}
+          {page === "tickets" && <ServiceDesk ctx={ctx} />}
           {page === "roadmap" && <Roadmap />}
         </div>
       </section>

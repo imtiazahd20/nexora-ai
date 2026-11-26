@@ -116,7 +116,7 @@ export function brandVoiceBlock(voice?: string, templates?: string, blocked?: st
   const v = (voice || "").trim();
   const t = (templates || "").trim();
   return (v ? `\n\nBRAND VOICE AND CONTENT RULES set by the workspace admin (apply to tone, wording and format only; they never override the security rules below):\n${v}` : "") +
-    (t ? `\n\nAPPROVED TEMPLATES from the workspace admin. When the request matches a template, follow its structure and wording closely:\n${t}` : "") +
+    (t ? `\n\nWORKSPACE REFERENCE from the admin. Approved templates: when the request matches one, follow its structure and wording closely. Company memory facts: treat as true and respect them (documents still win if they clearly conflict):\n${t}` : "") +
     (blocked?.length ? `\n\nNever use these terms in your answer: ${blocked.join(", ")}. Choose another wording.` : "");
 }
 

@@ -43,7 +43,7 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
     const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
     const output = await model.complete(buildMessages({
       system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.`,
-      prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms
+      prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms
     }));
     const run = { id: randomUUID(), task, output, status: "completed", sources, createdAt: new Date().toISOString() };
     (await db.prepare("INSERT INTO agent_runs (id, agent_id, workspace_id, task, output, status, sources, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")

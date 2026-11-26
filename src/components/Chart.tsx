@@ -1,12 +1,14 @@
 "use client";
 import { useMemo } from "react";
 
-type Series = { name?: string; values: number[] };
+type Series = { name?: string; values: (number | null)[] };
 type Spec = { type: "bar" | "line" | "pie" | "heatmap"; title?: string; unit?: string; labels?: string[]; series?: Series[]; rows?: string[]; cols?: string[]; values?: number[][] };
 
 const COLORS = ["#4f46e5", "#f59e0b", "#10b981", "#ef4444", "#06b6d4", "#a855f7", "#84cc16", "#f97316"];
 const fmt = (n: number) => Math.abs(n) >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : Math.abs(n) >= 1e6 ? `${+(n / 1e6).toFixed(2)}M` : Math.abs(n) >= 1e4 ? `${+(n / 1e3).toFixed(1)}K` : `${+n.toFixed(2)}`;
 const nums = (a: unknown): number[] => Array.isArray(a) ? a.map(Number).filter(Number.isFinite) : [];
+/** Keeps position: null (a missing period) stays null instead of being drawn as 0. */
+const cells = (a: unknown): (number | null)[] => Array.isArray(a) ? a.map(v => (v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v))) : [];
 
 /** Parses the JSON an agent writes inside a ```chart block. Returns null while it is incomplete or invalid. */
 export function parseChart(source: string): Spec | null {
@@ -14,7 +16,7 @@ export function parseChart(source: string): Spec | null {
     const s = JSON.parse(source) as Spec;
     if (!["bar", "line", "pie", "heatmap"].includes(s.type)) return null;
     if (s.type === "heatmap") return Array.isArray(s.values) && s.values.length && Array.isArray(s.rows) && Array.isArray(s.cols) ? s : null;
-    const ok = Array.isArray(s.labels) && Array.isArray(s.series) && s.series.length && s.series.every(x => nums(x.values).length === s.labels!.length);
+    const ok = Array.isArray(s.labels) && Array.isArray(s.series) && s.series.length && s.series.every(x => Array.isArray(x.values) && x.values.length === s.labels!.length);
     return ok ? s : null;
   } catch { return null; }
 }
@@ -33,7 +35,7 @@ export function Chart({ source }: { source: string }) {
   );
 
   if (spec.type === "pie") {
-    const vals = nums(spec.series![0].values).map(v => Math.max(0, v)); const total = vals.reduce((a, b) => a + b, 0) || 1;
+    const vals = cells(spec.series![0].values).map(v => Math.max(0, v ?? 0)); const total = vals.reduce((a, b) => a + b, 0) || 1;
     let a0 = -Math.PI / 2; const cx = 150, cy = 140, r = 104;
     const slices = vals.map((v, i) => {
       const a1 = a0 + (v / total) * Math.PI * 2; const large = a1 - a0 > Math.PI ? 1 : 0;
@@ -58,8 +60,8 @@ export function Chart({ source }: { source: string }) {
       <text x={100} y={H - 8} fontSize={10} fill="currentColor">Low {fmt(lo)} → High {fmt(hi)} (green = low, red = high)</text></>);
   }
 
-  const series = spec.series!.map(s => ({ name: s.name || "", values: nums(s.values) }));
-  const all = series.flatMap(s => s.values); const max = Math.max(0, ...all), min = Math.min(0, ...all); const span = max - min || 1;
+  const series = spec.series!.map(s => ({ name: s.name || "", values: cells(s.values) }));
+  const all = series.flatMap(s => s.values).filter((v): v is number => v !== null); const max = Math.max(0, ...all), min = Math.min(0, ...all); const span = max - min || 1;
   const n = spec.labels!.length; const pw = W - L - R, ph = H - T - B;
   const y = (v: number) => T + ph - ((v - min) / span) * ph;
   const ticks = [0, 1, 2, 3, 4].map(i => min + (span * i) / 4);
@@ -67,11 +69,15 @@ export function Chart({ source }: { source: string }) {
     {spec.labels!.map((l, i) => { const x = spec.type === "bar" ? L + (pw / n) * (i + 0.5) : L + (n === 1 ? pw / 2 : (pw / (n - 1)) * i); return <text key={i} x={x} y={H - 24} fontSize={10} textAnchor="middle" fill="currentColor">{l.slice(0, 10)}</text>; })}</>;
   if (spec.type === "bar") {
     const gw = pw / n, bw = Math.min(40, (gw * 0.7) / series.length);
-    return frame(<>{grid}{series.map((s, si) => s.values.map((v, i) => <rect key={`${si}-${i}`} x={L + gw * i + (gw - bw * series.length) / 2 + bw * si} y={Math.min(y(v), y(0))} width={bw - 2} height={Math.abs(y(v) - y(0))} rx={2} fill={COLORS[si % COLORS.length]}><title>{`${s.name ? s.name + " · " : ""}${spec.labels![i]}: ${fmt(v)}${u}`}</title></rect>))}</>, series.map(s => s.name));
+    return frame(<>{grid}{series.map((s, si) => s.values.map((v, i) => v === null ? null : <rect key={`${si}-${i}`} x={L + gw * i + (gw - bw * series.length) / 2 + bw * si} y={Math.min(y(v), y(0))} width={bw - 2} height={Math.abs(y(v) - y(0))} rx={2} fill={COLORS[si % COLORS.length]}><title>{`${s.name ? s.name + " · " : ""}${spec.labels![i]}: ${fmt(v)}${u}`}</title></rect>))}</>, series.map(s => s.name));
   }
   return frame(<>{grid}{series.map((s, si) => {
-    const pts = s.values.map((v, i) => [L + (n === 1 ? pw / 2 : (pw / (n - 1)) * i), y(v)] as const);
-    return <g key={si}><polyline fill="none" stroke={COLORS[si % COLORS.length]} strokeWidth={2.5} points={pts.map(p => p.join(",")).join(" ")} />
-      {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={3.5} fill={COLORS[si % COLORS.length]}><title>{`${s.name ? s.name + " · " : ""}${spec.labels![i]}: ${fmt(s.values[i])}${u}`}</title></circle>)}</g>;
+    // A missing value (null) leaves a gap in the line instead of dropping to zero.
+    const pts = s.values.map((v, i) => v === null ? null : [L + (n === 1 ? pw / 2 : (pw / (n - 1)) * i), y(v)] as const);
+    const runs: (readonly [number, number])[][] = []; let cur: (readonly [number, number])[] = [];
+    for (const p of pts) { if (p) cur.push(p); else if (cur.length) { runs.push(cur); cur = []; } }
+    if (cur.length) runs.push(cur);
+    return <g key={si}>{runs.map((r, k) => <polyline key={k} fill="none" stroke={COLORS[si % COLORS.length]} strokeWidth={2.5} points={r.map(p => p.join(",")).join(" ")} />)}
+      {pts.map((p, i) => p && <circle key={i} cx={p[0]} cy={p[1]} r={3.5} fill={COLORS[si % COLORS.length]}><title>{`${s.name ? s.name + " · " : ""}${spec.labels![i]}: ${fmt(s.values[i] as number)}${u}`}</title></circle>)}</g>;
   })}</>, series.map(s => s.name));
 }

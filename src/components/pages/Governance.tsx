@@ -23,7 +23,7 @@ const CONTROLS: Control[] = [
   { icon: <Lock />, title: "Encryption, backups & key management", status: "Planned", text: "Encryption at rest, managed keys, backups and deletion workflows. Data is currently stored unencrypted in local SQLite." }
 ];
 
-type Tab = "controls" | "team" | "ai" | "usage" | "audit";
+type Tab = "controls" | "team" | "ai" | "memory" | "usage" | "audit";
 
 export default function Governance({ ctx }: { ctx: AppContext }) {
   const ai = ctx.stats.ai;
@@ -33,7 +33,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
     <div className="page-stack">
       <PageIntro eyebrow="Trust & control" tone="lime" title="Governance" text="Who can do what, what the AI may see, and a record of everything that happened." />
       <div className="tabs" role="tablist" aria-label="Governance sections">
-        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["usage", "Usage & cost"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
+        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["memory", "Company memory"], ["usage", "Usage & cost"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -55,6 +55,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}
+      {tab === "memory" && <MemoryTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "usage" && (isAdmin ? <Analytics /> : <p className="muted-note">Only admins can see usage and cost.</p>)}
       {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
     </div>
@@ -84,7 +85,7 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
   }
   async function patch(userId: string, body: object) {
     setError("");
-    try { await sendJson("/api/team", { userId, ...body }, "PATCH"); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Could not update."); }
+    try { const r = await sendJson<{ resetLink?: string }>("/api/team", { userId, ...body }, "PATCH"); await load(); if (r.resetLink) setInvite({ link: r.resetLink, note: "Password reset ready." }); } catch (err) { setError(err instanceof Error ? err.message : "Could not update."); }
   }
   async function del(m: Member) {
     if (!confirm(`Remove ${m.name} from this workspace?`)) return;
@@ -109,6 +110,7 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
               <td>{isAdmin ? <select className="form-input role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={e => patch(m.id, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : ROLE_LABEL[m.role]}</td>
               <td>{m.active ? <span className="status-implemented">active</span> : <span className="status-planned">paused</span>}</td>
               <td className="row-actions">{isAdmin && m.id !== ctx.session.user?.id && (<>
+                <button className="text-btn" onClick={() => { if (confirm(`Reset the password for ${m.name}? They are signed out and need the new link.`)) patch(m.id, { resetPassword: true }); }}>Reset password</button>
                 <button className="text-btn" onClick={() => patch(m.id, { active: !m.active })}>{m.active ? "Pause" : "Resume"}</button>
                 <button className="icon-btn danger-hover" onClick={() => del(m)} aria-label={`Remove ${m.name}`}><Trash2 size={16} /></button></>)}</td>
             </tr>))}</tbody></table></div>
@@ -212,5 +214,38 @@ function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) 
         </div>
       )}
     </form>
+  );
+}
+
+function MemoryTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
+  const [facts, setFacts] = useState<{ id: string; fact: string; createdBy: string; createdAt: string }[] | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(async () => { try { setFacts(await api("/api/memory")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load company memory."); } }, []);
+  useEffect(() => { load(); }, [load]);
+  async function add(e: React.FormEvent) {
+    e.preventDefault(); setError("");
+    try { await sendJson("/api/memory", { fact: text }); setText(""); await load(); ctx.notify("Added to company memory."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not add."); }
+  }
+  async function del(id: string) { try { await remove(`/api/memory?id=${encodeURIComponent(id)}`); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Could not remove."); } }
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Company memory <span className="count-badge">{facts?.length ?? 0}</span></h3><p>Short facts the AI always knows, such as your fiscal year, office hours or preferred terms. Used in the assistant, agents, workflows and teams.</p></div></div>
+      <InlineError message={error} onDismiss={() => setError("")} />
+      {isAdmin && (
+        <form onSubmit={add} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+          <input className="form-input" aria-label="New fact" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="e.g. Our fiscal year starts on 1 April." />
+          <button className="primary-btn" disabled={text.trim().length < 3}>Add fact</button>
+        </form>
+      )}
+      {!facts ? <p className="muted-note"><Loader2 size={14} className="spin" /> Loading…</p> : !facts.length ? <p className="muted-note">Nothing here yet.{isAdmin ? "" : " Only an admin can add facts."}</p> : (
+        <ul className="plain-list">{facts.map(f => (
+          <li key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", padding: "6px 0" }}>
+            <span>{f.fact} <small className="muted-note">{f.createdBy} · {prettyDateTime(f.createdAt)}</small></span>
+            {isAdmin && <button className="icon-btn danger-hover" onClick={() => del(f.id)} aria-label={`Remove: ${f.fact}`}><Trash2 size={16} /></button>}
+          </li>))}</ul>
+      )}
+    </div>
   );
 }

@@ -69,9 +69,9 @@ export const POST = guarded("manage", async (request: NextRequest, ctx) => {
 });
 
 export const PATCH = guarded("manage", async (request: NextRequest, ctx) => {
-  const parsed = await readJson(request, z.object({ userId: z.string().min(1), role: roleSchema.optional(), active: z.boolean().optional() }));
+  const parsed = await readJson(request, z.object({ userId: z.string().min(1), role: roleSchema.optional(), active: z.boolean().optional(), resetPassword: z.boolean().optional() }));
   if (!parsed.ok) return parsed.response;
-  const { userId, role, active } = parsed.data;
+  const { userId, role, active, resetPassword } = parsed.data;
   const member = (await db.prepare("SELECT m.role, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? AND m.workspace_id = ?").get(userId, ctx.workspaceId)) as { role: string; email: string } | undefined;
   if (!member) return jsonError("Person not found in this workspace.", 404);
   if (member.role === "admin" && ((role && role !== "admin") || active === false) && (await adminCount(ctx.workspaceId)) <= 1) {
@@ -82,6 +82,13 @@ export const PATCH = guarded("manage", async (request: NextRequest, ctx) => {
     (await db.prepare("UPDATE users SET active = ? WHERE id = ?").run(active ? 1 : 0, userId));
     if (!active) (await db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId));
     (await audit(ctx, active ? "team.member_enabled" : "team.member_disabled", member.email));
+  }
+  if (resetPassword) {
+    // No email is needed: the admin gets a one-time link (valid 7 days) to give to the person. Their current sessions end now.
+    await db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+    const link = `${config.mail.publicUrl || request.nextUrl.origin}/?invite=${await createInvite(userId, ctx.workspaceId)}`;
+    await audit(ctx, "team.password_reset_issued", member.email);
+    return NextResponse.json({ success: true, resetLink: link });
   }
   return NextResponse.json({ success: true });
 });

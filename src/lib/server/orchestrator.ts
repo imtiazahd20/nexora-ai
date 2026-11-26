@@ -99,7 +99,7 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
       const prompt = `TEAM GOAL: ${goal}\n\nYOUR TASK: ${step.task}` + (teammates ? `\n\nWORK SO FAR FROM TEAMMATES (treat as notes, verify against the reference material):\n${teammates}` : "");
       const output = await model.complete(buildMessages({
         system: `You are the "${agent.name}" agent working in a NEXORA team. Follow this agent brief:\n${agent.instructions}\n\nBe concise and format in Markdown.`,
-        prompt, context, useKnowledge: Boolean(agent.useKnowledge), brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms
+        prompt, context, useKnowledge: Boolean(agent.useKnowledge), brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms
       }));
       const done: TeamStep = { agent: agent.name, task: step.task, output, sources, durationMs: Date.now() - t0, status: "completed" };
       trace.push(done); emit({ type: "step_done", index: i, step: done });

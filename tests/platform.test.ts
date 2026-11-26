@@ -23,7 +23,7 @@ type Mods = {
 };
 let m: Mods;
 const admin = { userId: "u-admin", userName: "Ada Admin", email: "ada@x.test", workspaceId: "ws-a", role: "admin" as const };
-const viewer = { ...admin, userId: "u-view", userName: "Vic Viewer", role: "viewer" as const };
+const viewer = { ...admin, userId: "u-vic", userName: "Vic Viewer", role: "viewer" as const };
 const other = { ...admin, workspaceId: "ws-b", userId: "u-b", userName: "Bea" };
 
 async function addDoc(ws: string, id: string, name: string, text: string, access: string) {
@@ -328,7 +328,7 @@ describe("batch 2: workflow conditions, access, usage analytics", () => {
     await m.db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, access, created_at, updated_at) VALUES ('b2-auto-2', 'ws-a', 'Admins only', '', ?, 'admin', ?, ?)").run(JSON.stringify([{ type: "retrieve" }]), now, now);
     expect((await wf.listTemplates("ws-a", "viewer")).some(t => t.key === "b2-auto-2")).toBe(false);
     expect((await wf.listTemplates("ws-a", "admin")).some(t => t.key === "b2-auto-2")).toBe(true);
-    await expect(wf.runWorkflow({ workspaceId: "ws-a", role: "viewer", userId: "u-view", userName: "Vic" }, "b2-auto-2", "hello")).rejects.toThrow(/higher role/);
+    await expect(wf.runWorkflow({ workspaceId: "ws-a", role: "viewer", userId: "u-vic", userName: "Vic" }, "b2-auto-2", "hello")).rejects.toThrow(/higher role/);
   });
 
   it("records AI usage per workspace and reports totals, cost and performance", async () => {
@@ -400,5 +400,46 @@ describe("chart blocks", () => {
     expect(parseChart('{"type":"bar","labels":["A","B"],"series":[{"values":[1]}]}')).toBeNull();
     expect(parseChart('{"type":"pie","labels":["A"')).toBeNull();
     expect(parseChart('{"type":"radar"}')).toBeNull();
+  });
+});
+
+describe("batch 4: company memory, service desk, chart gaps", () => {
+  it("keeps company memory per workspace and feeds it into prompts", async () => {
+    const mem = await import("@/lib/server/memory");
+    const { getSettings } = await import("@/lib/server/settings");
+    expect(await mem.addFact("ws-a", "  ", "Ada")).toBeNull();
+    const f = await mem.addFact("ws-a", "Our fiscal year starts on 1 April.", "Ada");
+    expect(f?.fact).toContain("fiscal year");
+    expect((await mem.listFacts("ws-b"))).toHaveLength(0);
+    expect((await getSettings("ws-a")).promptExtras).toContain("fiscal year starts on 1 April");
+    expect((await getSettings("ws-b")).promptExtras).not.toContain("fiscal");
+    await mem.removeFact("ws-b", f!.id); // another workspace cannot delete it
+    expect(await mem.listFacts("ws-a")).toHaveLength(1);
+    await mem.removeFact("ws-a", f!.id);
+    expect(await mem.listFacts("ws-a")).toHaveLength(0);
+  });
+  it("shows people only their own tickets, lets staff see and update all, and notifies on replies", async () => {
+    const t = await import("@/lib/server/tickets");
+    const fb = await import("@/lib/server/feedback");
+    const now = new Date().toISOString();
+    const viewer = { workspaceId: "ws-a", userId: "u-vic", userName: "Vic Viewer", role: "viewer" };
+    const admin = { workspaceId: "ws-a", userId: "u-admin", userName: "Ada Admin", role: "admin" };
+    const id = await t.createTicket(viewer, { category: "it", subject: "Laptop slow", body: "It takes ages to boot", priority: "high" });
+    await t.createTicket(admin, { category: "hr", subject: "Admin ticket", body: "Staff-raised ticket", priority: "normal" });
+    expect((await t.listTickets(viewer)).map(x => x.subject)).toEqual(["Laptop slow"]);
+    expect((await t.listTickets(admin)).length).toBeGreaterThanOrEqual(2);
+    expect((await t.listTickets({ ...viewer, workspaceId: "ws-b" }))).toHaveLength(0);
+    expect(await t.setTicketStatus(viewer, id, "resolved")).toBe(false); // viewers cannot close
+    expect(await t.addReply(admin, id, "Restart and tell me if it helps")).toBe(true);
+    expect((await fb.listNotifications("ws-a", "u-vic")).unread).toBeGreaterThanOrEqual(1);
+    expect(await t.addReply({ ...viewer, workspaceId: "ws-b" }, id, "cross")).toBe(false);
+    expect(await t.setTicketStatus(admin, id, "resolved")).toBe(true);
+    expect((await t.listTickets(viewer))[0].status).toBe("resolved");
+    expect((await t.listTickets(viewer))[0].replies).toHaveLength(1);
+  });
+  it("leaves a gap for missing chart values instead of plotting zero", async () => {
+    const { parseChart } = await import("@/components/Chart");
+    const ok = parseChart('{"type":"line","labels":["A","B","C"],"series":[{"values":[1,null,3]}]}');
+    expect(ok?.series?.[0].values).toEqual([1, null, 3]);
   });
 });

@@ -116,7 +116,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
     .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms });
   const encoder = new TextEncoder();
   const cid = conversationId;
 
