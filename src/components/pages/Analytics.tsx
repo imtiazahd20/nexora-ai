@@ -11,6 +11,7 @@ type Data = {
   totals: { calls: number; tokens: number; promptTokens: number; completionTokens: number; estCost: number; estimatedShare: number };
   daily: { at: string; tokens: number }[]; byFeature: Group[]; byModel: Group[]; byUser: Group[];
   agents: { name: string; runs: number; successRate: number | null }[];
+  process: { name: string; runs: number; completed: number; failed: number; waiting: number; completionRate: number; avgSeconds: number | null; slowestStep: { name: string; avgSeconds: number } | null; stopsAt: { name: string; count: number } | null }[];
   workflows: { total: number; completed: number; failed: number; waiting: number; completionRate: number | null };
 };
 const FEATURE: Record<string, string> = { chat: "AI assistant", agent: "Agents", team: "Agent teams", workflow: "Workflows" };
@@ -66,6 +67,9 @@ export default function Analytics() {
           <div className="usage-tile wide"><strong>{data.workflows.completionRate === null ? "n/a" : `${data.workflows.completionRate}%`}</strong><span>{data.workflows.completed} of {data.workflows.total} runs completed</span></div>
           <p className="muted-note">{data.workflows.failed} failed or rejected · {data.workflows.waiting} waiting for approval</p></div>
       </div>
+      <div className="panel"><div className="panel-head"><div><h3>Process mining</h3><p>How each automation really runs: how often it finishes, how long it takes, its slowest step and where it most often stops.</p></div></div>
+        {data.process.length ? <div className="table-wrap"><table><thead><tr><th>Automation</th><th>Runs</th><th>Finished</th><th>Average time</th><th>Slowest step</th><th>Most often stops at</th></tr></thead>
+          <tbody>{data.process.map(p => <tr key={p.name}><td><strong>{p.name}</strong></td><td>{p.runs}</td><td>{p.completionRate}%{p.waiting ? <small> · {p.waiting} waiting</small> : null}</td><td>{p.avgSeconds === null ? "n/a" : `${p.avgSeconds}s`}</td><td>{p.slowestStep ? `${p.slowestStep.name} (${p.slowestStep.avgSeconds}s)` : "n/a"}</td><td>{p.stopsAt ? `${p.stopsAt.name} (${p.stopsAt.count}×)` : "n/a"}</td></tr>)}</tbody></table></div> : <p className="muted-note">Run an automation in the Workflow lab and its process statistics will appear here.</p>}</div>
       <div className="panel"><div className="panel-head"><div><h3>Agent performance</h3><p>Runs and success rate in the last {days} days</p></div></div>
         {data.agents.length ? <div className="table-wrap"><table><thead><tr><th>Agent</th><th>Runs</th><th>Success rate</th></tr></thead>
           <tbody>{data.agents.map(a => <tr key={a.name}><td><strong>{a.name}</strong></td><td>{a.runs}</td><td>{a.successRate === null ? "No runs" : `${a.successRate}%`}</td></tr>)}</tbody></table></div> : <p className="muted-note">No agents yet.</p>}</div>

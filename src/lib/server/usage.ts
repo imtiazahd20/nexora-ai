@@ -1,4 +1,5 @@
 import "server-only";
+import { processMining } from "@/lib/server/mining";
 import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
 
@@ -55,6 +56,7 @@ export async function analytics(workspaceId: string, days: number) {
     byFeature: group(r => r.feature), byModel: group(r => r.model),
     byUser: group(r => (r.userId && names.get(r.userId)) || "Unknown").slice(0, 8),
     agents: agentRows.map(a => ({ name: a.name, runs: Number(a.runs), successRate: Number(a.runs) ? Math.round((Number(a.ok || 0) / Number(a.runs)) * 100) : null })),
+    process: await processMining(workspaceId, since),
     workflows: { total: wfTotal, completed: wf.completed || 0, failed: (wf.failed || 0) + (wf.rejected || 0), waiting: wf.waiting_approval || 0, completionRate: wfTotal ? Math.round(((wf.completed || 0) / wfTotal) * 100) : null }
   };
 }

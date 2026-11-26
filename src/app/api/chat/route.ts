@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { addUserFact, parseRememberRequest, userMemoryBlock } from "@/lib/server/user-memory";
 import { dlpGate } from "@/lib/server/guardrails";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -93,6 +94,10 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   let model;
   const settings = await getSettings(workspaceId);
   await dlpGate(ctx, settings.dlpMode, [prompt, ...extra.attachments.map(a => a.text)], "your message");
+  // "Remember that ..." saves a personal note (only this person's chats use it).
+  const remembered = parseRememberRequest(prompt);
+  if (remembered) await addUserFact(workspaceId, ctx.userId, remembered);
+  const personal = await userMemoryBlock(workspaceId, ctx.userId);
   try { model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "chat" }, settings.terms); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
   let conversationId = input.conversationId;
@@ -116,7 +121,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
     .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: [settings.promptExtras, personal].filter(Boolean).join("\n\n"), blockedTerms: settings.terms });
   const encoder = new TextEncoder();
   const cid = conversationId;
 

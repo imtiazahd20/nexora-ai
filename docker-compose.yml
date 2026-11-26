@@ -1,0 +1,21 @@
+# Self-host NEXORA AI on your own server or computer.
+#   1. cp .env.example .env   and fill it in (set NEXORA_SETUP_CODE to a long secret phrase)
+#   2. docker compose up -d --build
+#   3. open http://localhost:3000 and create the first admin with your setup code
+services:
+  nexora:
+    build: .
+    image: nexora-ai:local
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Local files live in the "nexora-data" volume. Remove these two lines and set DATABASE_URL in .env to use Postgres instead.
+      NEXORA_DB_PATH: /data/nexora.sqlite
+      NEXORA_UPLOAD_DIR: /data/uploads
+    volumes:
+      - nexora-data:/data
+volumes:
+  nexora-data:

@@ -443,3 +443,52 @@ describe("batch 4: company memory, service desk, chart gaps", () => {
     expect(ok?.series?.[0].values).toEqual([1, null, 3]);
   });
 });
+
+describe("batch 5: agent tests, process mining, personal memory", () => {
+  it("checks that answers contain the expected phrases", async () => {
+    const { checkExpectations } = await import("@/lib/server/agent-runner");
+    expect(checkExpectations("You get 20 days of Annual Leave.", "20 days, annual leave")).toEqual({ pass: true, missing: [] });
+    expect(checkExpectations("No policy found", "20 days\nannual leave").missing).toEqual(["20 days", "annual leave"]);
+    expect(checkExpectations("anything", "").pass).toBe(true);
+  });
+  it("keeps agent test cases per workspace, caps them, and removes only your own", async () => {
+    const t = await import("@/lib/server/agent-tests");
+    await m.db.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, access, status, created_at, updated_at) VALUES ('ag-t','ws-a','T','','x','bot',0,'viewer','active','t','t')").run();
+    expect(await t.addTest("ws-b", "ag-t", "q", "")).toBeNull(); // not their agent
+    for (let i = 0; i < t.MAX_TESTS; i++) expect(await t.addTest("ws-a", "ag-t", `question ${i}`, "x")).toBeTruthy();
+    expect(await t.addTest("ws-a", "ag-t", "one too many", "")).toBeNull();
+    const list = await t.listTests("ws-a", "ag-t");
+    expect(list).toHaveLength(t.MAX_TESTS);
+    await t.removeTest("ws-b", list[0].id);
+    expect(await t.listTests("ws-a", "ag-t")).toHaveLength(t.MAX_TESTS);
+    await t.removeTest("ws-a", list[0].id);
+    expect(await t.listTests("ws-a", "ag-t")).toHaveLength(t.MAX_TESTS - 1);
+  });
+  it("mines workflow runs for completion, time, slowest step and where runs stop", async () => {
+    const { mine } = await import("@/lib/server/mining");
+    const steps = (a: string, b: string) => JSON.stringify([{ name: "Search", status: "completed", durationMs: 500 }, { name: "Draft", status: a, durationMs: 4000 }, { name: "Approve", status: b, durationMs: 0 }]);
+    const [p] = mine([
+      { workflow_name: "Reply", status: "completed", steps: steps("completed", "completed"), duration_ms: 5000 },
+      { workflow_name: "Reply", status: "failed", steps: steps("failed", "pending"), duration_ms: 4500 },
+      { workflow_name: "Reply", status: "waiting_approval", steps: steps("completed", "waiting"), duration_ms: null }
+    ]);
+    expect(p).toMatchObject({ name: "Reply", runs: 3, completed: 1, failed: 1, waiting: 1, completionRate: 33, avgSeconds: 5 });
+    expect(p.slowestStep?.name).toBe("Draft");
+    expect(p.stopsAt?.count).toBe(1);
+  });
+  it("saves 'remember that' notes privately per person", async () => {
+    const um = await import("@/lib/server/user-memory");
+    expect(um.parseRememberRequest("Remember that I prefer short answers.")).toBe("I prefer short answers");
+    expect(um.parseRememberRequest("please remember: my team is finance")).toBe("my team is finance");
+    expect(um.parseRememberRequest("I remember the old days")).toBeNull();
+    await um.addUserFact("ws-a", "u-admin", "I prefer short answers");
+    expect(await um.userMemoryBlock("ws-a", "u-admin")).toContain("short answers");
+    expect(await um.userMemoryBlock("ws-a", "u-vic")).toBe(""); // another person never sees it
+    expect(await um.userMemoryBlock("ws-b", "u-admin")).toBe("");
+    const [f] = await um.listUserFacts("ws-a", "u-admin");
+    await um.removeUserFact("ws-a", "u-vic", f.id);
+    expect(await um.listUserFacts("ws-a", "u-admin")).toHaveLength(1);
+    await um.removeUserFact("ws-a", "u-admin", f.id);
+    expect(await um.listUserFacts("ws-a", "u-admin")).toHaveLength(0);
+  });
+});

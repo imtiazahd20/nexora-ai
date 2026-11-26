@@ -898,3 +898,7 @@ select.form-input { appearance: auto; }
 .chart-pending { font-size: 13px; opacity: .7; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; margin-top: 6px; }
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+
+.trace-box { margin-top: 8px; font-size: 13px; }
+.trace-box summary { cursor: pointer; font-weight: 700; }
+.trace-box ul { margin: 6px 0 0 18px; }

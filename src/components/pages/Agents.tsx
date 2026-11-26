@@ -207,8 +207,17 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
           <div className="result-label"><Sparkles size={14} /> Agent result <span className="spacer" /><CopyButton text={result.output} /></div>
           <div className="output-content"><Markdown>{result.output}</Markdown></div>
           <SourceList sources={result.sources} />
+          {result.trace && Object.keys(result.trace).length > 0 && (
+            <details className="trace-box"><summary>Trace: {(result.trace.ms / 1000).toFixed(1)}s · {result.trace.passages} passages · ~{result.trace.promptTokens + result.trace.outputTokens} tokens</summary>
+              <ul>
+                <li>Searching knowledge: {result.trace.knowledge ? `${result.trace.retrievalMs} ms, ${result.trace.passages} passages used` : "off for this agent"}</li>
+                <li>AI model ({result.trace.model}): {result.trace.modelMs} ms</li>
+                <li>Estimated tokens: ~{result.trace.promptTokens} in, ~{result.trace.outputTokens} out</li>
+              </ul></details>
+          )}
         </div>
       )}
+      {ctx.can("write") && <AgentTests agentId={agent.id} />}
       {history.length > 0 && (
         <div className="run-history">
           <div className="field-label">Recent runs</div>
@@ -220,5 +229,46 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
         </div>
       )}
     </Modal>
+  );
+}
+
+type TestCase = { id: string; prompt: string; expect: string; lastStatus: string; lastRunAt: string | null };
+type TestResult = { id: string; pass: boolean; missing: string[]; ms: number; error?: string };
+
+/** Saved test questions for an agent. "Run all tests" checks that each answer contains the expected phrases. */
+function AgentTests({ agentId }: { agentId: string }) {
+  const [tests, setTests] = useState<TestCase[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [expect, setExpect] = useState("");
+  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => { try { setTests(await api<TestCase[]>(`/api/agents/tests?agentId=${encodeURIComponent(agentId)}`)); } catch { /* ignore */ } }, [agentId]);
+  useEffect(() => { load(); }, [load]);
+  async function add() { setError(""); try { await sendJson("/api/agents/tests", { action: "add", agentId, prompt, expect }); setPrompt(""); setExpect(""); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Could not add."); } }
+  async function runAll() {
+    setBusy(true); setError("");
+    try { const r = await sendJson<{ results: TestResult[] }>("/api/agents/tests", { action: "run", agentId }); setResults(Object.fromEntries(r.results.map(x => [x.id, x]))); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Tests failed to run."); }
+    finally { setBusy(false); }
+  }
+  async function del(id: string) { try { await remove(`/api/agents/tests?id=${encodeURIComponent(id)}`); await load(); } catch { /* ignore */ } }
+  return (
+    <div className="run-history">
+      <div className="field-label">Test cases <span className="char-count">{tests.length}/8</span></div>
+      <InlineError message={error} />
+      {tests.map(t => { const r = results[t.id]; const status = r ? (r.pass ? "pass" : "fail") : t.lastStatus; return (
+        <div key={t.id} className="history-row" style={{ cursor: "default" }}>
+          <span>{status === "pass" ? "✅" : status === "fail" ? "❌" : "⚪"}</span>
+          <span>{t.prompt}{t.expect && <small> · must mention: {t.expect}</small>}{r && !r.pass && <small> · {r.error || `missing: ${r.missing.join(", ")}`}</small>}</span>
+          <button className="icon-btn danger-hover" aria-label="Remove test" onClick={() => del(t.id)}>×</button>
+        </div>); })}
+      <input className="form-input" aria-label="Test question" maxLength={2000} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="Test question, e.g. How many leave days do staff get?" />
+      <input className="form-input" aria-label="Phrases the answer must contain" maxLength={500} value={expect} onChange={e => setExpect(e.target.value)} placeholder="Answer must contain (comma separated), e.g. 20 days, annual leave" />
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <button type="button" className="secondary-btn" disabled={prompt.trim().length < 3} onClick={add}>Add test</button>
+        <button type="button" className="secondary-btn" disabled={busy || !tests.length} onClick={runAll}>{busy ? "Running…" : "Run all tests"}</button>
+      </div>
+    </div>
   );
 }

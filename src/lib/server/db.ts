@@ -282,6 +282,23 @@ async function migrate(driver: Driver) {
     mentions TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS agent_tests (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    expect TEXT NOT NULL DEFAULT '',
+    last_status TEXT NOT NULL DEFAULT '',
+    last_run_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_memory (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    fact TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS company_memory (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -460,6 +477,7 @@ async function migrate(driver: Driver) {
   await addColumn(x, "workspace_settings", "dlp_mode", "TEXT NOT NULL DEFAULT 'off'");
   await addColumn(x, "workspace_settings", "approved_templates", "TEXT NOT NULL DEFAULT ''");
   await addColumn(x, "agents", "status", "TEXT NOT NULL DEFAULT 'active'");
+  await addColumn(x, "agent_runs", "trace", "TEXT NOT NULL DEFAULT '{}'");
   await addColumn(x, "automations", "version", "INTEGER NOT NULL DEFAULT 1");
   await addColumn(x, "automations", "access", "TEXT NOT NULL DEFAULT 'viewer'");
   await addColumn(x, "agents", "access", "TEXT NOT NULL DEFAULT 'viewer'");

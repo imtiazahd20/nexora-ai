@@ -19,14 +19,14 @@ const PHASES: Phase[] = [
       N("Vector database (pgvector) for large collections", "Elastic"), D("Search insights for admins: most-asked questions and questions your documents cannot answer"), N("Trained embeddings, relevance tuning and personalization", "Coveo, Elastic"),
       D("Verified knowledge: owners, review dates, “verified” badge and a review-due warning"),
       D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
-      N("Longer-term conversation memory")] },
+      D("Longer-term memory: personal notes the assistant keeps across chats (\"remember that...\")")] },
   { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [
       D("Team lead plans, agents hand work to each other, one combined answer"), D("Proposed actions land in an approval inbox"),
       N("Agents calling tools directly while they think", "Product guide"), N("Parallel agents and long-running background jobs"),
       D("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement (one-click install)"),
       D("Model picker: an admin chooses the workspace model; automatic backup when busy"), N("Routing by task, cost or speed; Claude and open-source models", "Product guide, Onyx"),
-      N("Agent tracing, testing and performance monitoring", "IBM watsonx, CrewAI"),
+      D("Agent tracing, saved test cases and performance monitoring"),
       D("Brand voice and content rules that every answer follows"), D("Approved templates and content guardrails such as blocked terms")] },
   { n: 4, title: "Enterprise integrations and automation", status: "Prototype", tone: "prototype", text: "Connect business applications, keep their knowledge in sync and automate real work.",
     items: [
@@ -49,12 +49,12 @@ const PHASES: Phase[] = [
       N("Share knowledge folders across teams and per-team workspaces inside one company", "Product guide"),
       D("Agent lifecycle management and data-loss prevention controls"),
       N("Subscription tiers: Basic, Professional, Enterprise, with usage limits", "Product guide"),
-      N("Self-hosting package (Docker) for companies that run it themselves", "Onyx")] },
+      D("Self-hosting package (Docker): Dockerfile, compose file and guide (not yet tested on a live server)")] },
   { n: 6, title: "Differentiators", status: "Planned", tone: "next", text: "What would make NEXORA stand out from other enterprise AI platforms.",
     items: [
       D("Company Memory: facts every answer respects (projects, decisions and customers can be added as facts)"),
       D("Plain-English automation: describe a task, NEXORA drafts the workflow steps for you to review"),
-      N("Process automation (RPA-style robots) and process mining", "UiPath"),
+      D("Process mining: completion, timing, slowest step and where automations stop"), N("Process automation (RPA-style robots)", "UiPath"),
       N("Industry packs, for example telecom and network operations", "Ericsson NetCloud Assistant"),
       N("Private or on-premise deployment with private AI models", "Ericsson, Onyx")] }
 ];

@@ -10,7 +10,8 @@ export type Agent = {
   createdAt?: string; updatedAt?: string; runs?: number;
 };
 
-export type AgentRun = { id: string; task: string; output: string; status: string; sources: Source[]; createdAt: string };
+export type AgentTrace = { ms: number; model: string; knowledge: boolean; passages: number; promptTokens: number; outputTokens: number; retrievalMs: number; modelMs: number };
+export type AgentRun = { id: string; task: string; output: string; status: string; sources: Source[]; trace?: AgentTrace; createdAt: string };
 
 export type ChatMessage = { id?: string; role: "user" | "assistant"; content: string; sources?: Source[]; error?: boolean };
 export type Conversation = { id: string; title: string; updatedAt: string; messages?: number };
