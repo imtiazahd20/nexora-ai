@@ -34,15 +34,16 @@ export async function runAgent(ctx: RunCtx, agentId: string, task: string, opts:
   let sources = uniqueSources(context);
 
   const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
-  const messages = buildMessages({
-    system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.${agent.useTools ? TOOL_PROTOCOL : ""}`,
+  const build = (extra: string) => buildMessages({
+    system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.${extra}`,
     prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms
   });
+  const messages = build(agent.useTools ? TOOL_PROTOCOL : "");
   const modelStart = Date.now();
   let output: string;
   let steps: ToolStep[] | undefined;
   if (agent.useTools) {
-    const r = await runToolLoop(model, messages, ctx);
+    const r = await runToolLoop(model, messages, ctx, undefined, build(""));
     output = r.output; steps = r.steps;
     for (const s of r.sources) if (!sources.some(x => x.id === s.id)) sources = [...sources, s];
   } else output = await model.complete(messages);

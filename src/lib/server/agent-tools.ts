@@ -131,12 +131,19 @@ export const TOOL_PROTOCOL =
   "Use calculator for any arithmetic instead of doing it in your head. When you have what you need, reply with your final answer in plain Markdown (not JSON).";
 
 /** Runs the think → use tool → think loop. Returns the final answer and the steps taken. */
-export async function runToolLoop(model: ChatModel, base: ChatMessage[], ctx: ToolCtx, maxSteps = MAX_TOOL_STEPS) {
+export const EMPTY_REPLY = "I couldn't generate a response.";
+
+export async function runToolLoop(model: ChatModel, base: ChatMessage[], ctx: ToolCtx, maxSteps = MAX_TOOL_STEPS, plain?: ChatMessage[]) {
   const messages = [...base];
   const steps: ToolStep[] = [];
   const sources: Source[] = [];
   for (;;) {
-    const reply = await model.complete(messages);
+    let reply = await model.complete(messages);
+    if (reply.trim() === EMPTY_REPLY) {
+      // The model sometimes returns nothing: nudge once, then fall back to a plain answer without tools.
+      reply = await model.complete([...messages, { role: "user", content: "Reply now: either one tool call as JSON, or your final answer in Markdown." }]);
+      if (reply.trim() === EMPTY_REPLY && plain) return { output: await model.complete(plain), steps, sources, messages };
+    }
     const parsed = parseToolCall(reply);
     if ("final" in parsed) return { output: parsed.final, steps, sources, messages };
     if (steps.length >= maxSteps) {

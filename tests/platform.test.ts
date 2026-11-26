@@ -525,4 +525,12 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     expect(await t.runTool("search", "zebrafruit launch budget", { workspaceId: "ws-a", role: "admin" }, found)).toContain("zebrafruit");
     expect(found.map(f => f.name)).toContain("tool-secret.txt");
   });
+  it("tool loop falls back to a plain answer when the model keeps returning nothing", async () => {
+    const t = await import("@/lib/server/agent-tools");
+    let n = 0;
+    const fake = { complete: async (msgs: { content: unknown }[]) => (String(msgs[0].content).includes("PLAIN") ? "plain answer" : (n++, t.EMPTY_REPLY)), stream: async function* () { yield ""; } };
+    const r = await t.runToolLoop(fake as never, [{ role: "system", content: "TOOLS" }, { role: "user", content: "x" }], { workspaceId: "ws-a", role: "admin" }, 4, [{ role: "system", content: "PLAIN" }, { role: "user", content: "x" }]);
+    expect(r.output).toBe("plain answer");
+    expect(n).toBe(2);
+  });
 });
