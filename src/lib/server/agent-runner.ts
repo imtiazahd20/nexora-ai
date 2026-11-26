@@ -9,9 +9,10 @@ import { HttpError } from "@/lib/server/http";
 import { canSeeDocument } from "@/lib/permissions";
 import { audit } from "@/lib/server/workspace";
 import { estimateTokens } from "@/lib/server/usage";
+import { runToolLoop, TOOL_PROTOCOL, type ToolStep } from "@/lib/server/agent-tools";
 
 export type RunCtx = { workspaceId: string; userId: string; userName: string; role: string };
-export type Trace = { ms: number; model: string; knowledge: boolean; passages: number; promptTokens: number; outputTokens: number; retrievalMs: number; modelMs: number };
+export type Trace = { ms: number; model: string; knowledge: boolean; passages: number; promptTokens: number; outputTokens: number; retrievalMs: number; modelMs: number; steps?: ToolStep[] };
 
 /**
  * Runs one agent task and records it, with a trace (timings, passages used, rough token counts) so a run can be inspected later.
@@ -19,8 +20,8 @@ export type Trace = { ms: number; model: string; knowledge: boolean; passages: n
  */
 export async function runAgent(ctx: RunCtx, agentId: string, task: string, opts: { audit?: boolean; test?: boolean } = {}) {
   const { workspaceId } = ctx;
-  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge, access, status FROM agents WHERE id = ? AND workspace_id = ?")
-    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number; access: string; status: string } | undefined;
+  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge, use_tools as useTools, access, status FROM agents WHERE id = ? AND workspace_id = ?")
+    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number; useTools: number; access: string; status: string } | undefined;
   if (!agent || !canSeeDocument(ctx.role as never, (agent.access || "viewer") as never)) throw new HttpError("Agent not found.", 404);
   if (agent.status === "retired") throw new HttpError("This agent has been retired. An editor can reactivate it in the Agent studio.", 409);
 
@@ -30,18 +31,24 @@ export async function runAgent(ctx: RunCtx, agentId: string, task: string, opts:
   const useKnowledge = Boolean(agent.useKnowledge);
   const context = useKnowledge ? await retriever.search({ workspaceId, role: ctx.role as never, query: task }) : [];
   const retrievalMs = Date.now() - started;
-  const sources = uniqueSources(context);
+  let sources = uniqueSources(context);
 
   const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
   const messages = buildMessages({
-    system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.`,
+    system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.${agent.useTools ? TOOL_PROTOCOL : ""}`,
     prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms
   });
   const modelStart = Date.now();
-  const output = await model.complete(messages);
+  let output: string;
+  let steps: ToolStep[] | undefined;
+  if (agent.useTools) {
+    const r = await runToolLoop(model, messages, ctx);
+    output = r.output; steps = r.steps;
+    for (const s of r.sources) if (!sources.some(x => x.id === s.id)) sources = [...sources, s];
+  } else output = await model.complete(messages);
   const trace: Trace = {
     ms: Date.now() - started, retrievalMs, modelMs: Date.now() - modelStart, model: settings.model || "default", knowledge: useKnowledge, passages: context.length,
-    promptTokens: estimateTokens(messages.map(m => typeof m.content === "string" ? m.content : "").join("\n")), outputTokens: estimateTokens(output)
+    promptTokens: estimateTokens(messages.map(m => typeof m.content === "string" ? m.content : "").join("\n")), outputTokens: estimateTokens(output), ...(steps ? { steps } : {})
   };
   const run = { id: randomUUID(), task, output, status: "completed", sources, trace, createdAt: new Date().toISOString() };
   await db.prepare("INSERT INTO agent_runs (id, agent_id, workspace_id, task, output, status, sources, trace, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")

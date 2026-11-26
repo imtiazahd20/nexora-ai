@@ -23,7 +23,7 @@ const PHASES: Phase[] = [
   { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [
       D("Team lead plans, agents hand work to each other, one combined answer"), D("Proposed actions land in an approval inbox"),
-      N("Agents calling tools directly while they think", "Product guide"), N("Parallel agents and long-running background jobs"),
+      D("Agents calling safe read-only tools while they think (search, calculator, date, company memory), shown in the run trace"), N("Parallel agents and long-running background jobs"),
       D("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement (one-click install)"),
       D("Model picker: an admin chooses the workspace model; automatic backup when busy"), N("Routing by task, cost or speed; Claude and open-source models", "Product guide, Onyx"),
       D("Agent tracing, saved test cases and performance monitoring"),

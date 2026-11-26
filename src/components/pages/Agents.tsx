@@ -9,7 +9,7 @@ import type { AppContext } from "@/components/App";
 import { ShareModal } from "@/components/pages/Share";
 
 type Pack = { id: string; name: string; description: string; agents: { name: string; description: string; installed: boolean }[] };
-export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired" };
+export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; useTools?: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired" };
 const ACCESS_LABEL = { viewer: "Everyone", editor: "Editors and admins", admin: "Admins only" } as const;
 
 const TEMPLATES: (AgentDraft & { icon: typeof Search })[] = [
@@ -67,6 +67,7 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
             <div className="agent-tags">
               <span className={agent.useKnowledge ? "tag-on" : "tag-off"}><Library size={11} /> {agent.useKnowledge ? "Uses knowledge" : "No knowledge"}</span>
               <span><Clock size={11} /> {agent.runs || 0} run{agent.runs === 1 ? "" : "s"}</span>
+              {agent.useTools && <span className="tag-on"><Zap size={11} /> Uses tools</span>}
               {agent.status && agent.status !== "active" && <span className="status-planned">{agent.status}</span>}
               {agent.access && agent.access !== "viewer" && <span><ShieldCheck size={11} /> {ACCESS_LABEL[agent.access]}</span>}
             </div>
@@ -160,6 +161,10 @@ export function AgentEditor({ draft, ctx, onClose }: { draft: AgentDraft; ctx: A
         <input type="checkbox" checked={form.useKnowledge} onChange={e => setForm({ ...form, useKnowledge: e.target.checked })} />
         <span><strong>Use Knowledge hub</strong><small>Let this agent search your uploaded documents and cite them.</small></span>
       </label>
+      <label className="toggle-row">
+        <input type="checkbox" checked={Boolean(form.useTools)} onChange={e => setForm({ ...form, useTools: e.target.checked })} />
+        <span><strong>Let it use tools</strong><small>While working, it can search documents, do exact maths, check today&apos;s date and read company memory (up to 4 steps, read-only). It cannot change anything.</small></span>
+      </label>
       <div className="modal-actions">
         <button className="secondary-btn" onClick={onClose}>Cancel</button>
         <button className="primary-btn" disabled={saving} onClick={save}>{saving ? "Saving…" : isEdit ? "Save changes" : "Create agent"}</button>
@@ -211,6 +216,7 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
             <details className="trace-box"><summary>Trace: {(result.trace.ms / 1000).toFixed(1)}s · {result.trace.passages} passages · ~{result.trace.promptTokens + result.trace.outputTokens} tokens</summary>
               <ul>
                 <li>Searching knowledge: {result.trace.knowledge ? `${result.trace.retrievalMs} ms, ${result.trace.passages} passages used` : "off for this agent"}</li>
+                {result.trace.steps?.map((st, i) => <li key={i}>Tool <strong>{st.tool}</strong>({st.input.slice(0, 80)}) → {st.output.slice(0, 120)} <small>({st.ms} ms)</small></li>)}
                 <li>AI model ({result.trace.model}): {result.trace.modelMs} ms</li>
                 <li>Estimated tokens: ~{result.trace.promptTokens} in, ~{result.trace.outputTokens} out</li>
               </ul></details>

@@ -491,4 +491,38 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     await um.removeUserFact("ws-a", "u-admin", f.id);
     expect(await um.listUserFacts("ws-a", "u-admin")).toHaveLength(0);
   });
+  it("calculator is exact and refuses anything unsafe", async () => {
+    const { calculate } = await import("@/lib/server/agent-tools");
+    expect(calculate("(1200*12)/4")).toBe(3600);
+    expect(calculate("2^3^2")).toBe(512);
+    expect(calculate("-3 + 10%")).toBeCloseTo(-2.9);
+    expect(calculate("max(2, sqrt(16)) * 1,000".replace("1,000", "1000"))).toBe(4000);
+    for (const bad of ["process.exit(1)", "1/0", "(1+2", "constructor", "alert(1)", "1 +", "2**", "a=1"]) expect(() => calculate(bad)).toThrow();
+  });
+  it("runs a tool loop: model asks for tools, gets results, then answers; stops at the cap", async () => {
+    const t = await import("@/lib/server/agent-tools");
+    expect(t.parseToolCall('{"tool":"calculator","input":"1+1"}')).toEqual({ tool: "calculator", input: "1+1" });
+    expect(t.parseToolCall("Plain answer")).toEqual({ final: "Plain answer" });
+    const replies = ['{"tool":"calculator","input":"6*7"}', '{"tool":"current_date","input":""}', "The answer is 42."];
+    const seen: string[] = [];
+    const fake = { complete: async (msgs: { content: unknown }[]) => { seen.push(String(msgs[msgs.length - 1].content)); return replies.shift() as string; }, stream: async function* () { yield ""; } };
+    const r = await t.runToolLoop(fake as never, [{ role: "user", content: "hi" }], { workspaceId: "ws-a", role: "admin" });
+    expect(r.output).toBe("The answer is 42.");
+    expect(r.steps.map(s => s.tool)).toEqual(["calculator", "current_date"]);
+    expect(r.steps[0].output).toBe("42");
+    expect(seen[1]).toContain("TOOL RESULT (calculator)");
+    const looping = { complete: async () => '{"tool":"calculator","input":"1+1"}', stream: async function* () { yield ""; } };
+    const r2 = await t.runToolLoop(looping as never, [{ role: "user", content: "hi" }], { workspaceId: "ws-a", role: "admin" });
+    expect(r2.steps).toHaveLength(t.MAX_TOOL_STEPS);
+    expect(await t.runTool("nope", "", { workspaceId: "ws-a", role: "admin" })).toContain("unknown tool");
+  });
+  it("search tool respects the caller's role and workspace", async () => {
+    const t = await import("@/lib/server/agent-tools");
+    await addDoc("ws-a", "tool-doc", "tool-secret.txt", "The zebrafruit launch budget is confidential.", "admin");
+    const found: { id: string; name: string }[] = [];
+    expect(await t.runTool("search", "zebrafruit launch budget", { workspaceId: "ws-a", role: "viewer" }, found)).not.toContain("zebrafruit");
+    expect(await t.runTool("search", "zebrafruit launch budget", { workspaceId: "ws-b", role: "admin" }, found)).not.toContain("zebrafruit");
+    expect(await t.runTool("search", "zebrafruit launch budget", { workspaceId: "ws-a", role: "admin" }, found)).toContain("zebrafruit");
+    expect(found.map(f => f.name)).toContain("tool-secret.txt");
+  });
 });

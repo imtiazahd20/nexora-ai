@@ -482,6 +482,7 @@ async function migrate(driver: Driver) {
   await addColumn(x, "automations", "access", "TEXT NOT NULL DEFAULT 'viewer'");
   await addColumn(x, "agents", "access", "TEXT NOT NULL DEFAULT 'viewer'");
   await addColumn(x, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
+  await addColumn(x, "agents", "use_tools", "INTEGER NOT NULL DEFAULT 0");
   await addColumn(x, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(x, "workflow_runs", "workflow_key", "TEXT");
   await addColumn(x, "workflow_runs", "sources", "TEXT NOT NULL DEFAULT '[]'");

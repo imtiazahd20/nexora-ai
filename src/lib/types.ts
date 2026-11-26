@@ -6,11 +6,11 @@ export type DocumentSummary = {
 };
 
 export type Agent = {
-  id: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired";
+  id: string; name: string; description: string; instructions: string; useKnowledge: boolean; useTools?: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired";
   createdAt?: string; updatedAt?: string; runs?: number;
 };
 
-export type AgentTrace = { ms: number; model: string; knowledge: boolean; passages: number; promptTokens: number; outputTokens: number; retrievalMs: number; modelMs: number };
+export type AgentTrace = { ms: number; model: string; knowledge: boolean; passages: number; promptTokens: number; outputTokens: number; retrievalMs: number; modelMs: number; steps?: { tool: string; input: string; output: string; ms: number }[] };
 export type AgentRun = { id: string; task: string; output: string; status: string; sources: Source[]; trace?: AgentTrace; createdAt: string };
 
 export type ChatMessage = { id?: string; role: "user" | "assistant"; content: string; sources?: Source[]; error?: boolean };
