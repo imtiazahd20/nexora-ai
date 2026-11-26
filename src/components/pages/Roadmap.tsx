@@ -16,7 +16,7 @@ const PHASES: Phase[] = [
   { n: 2, title: "Intelligent enterprise search and knowledge", status: "Prototype", tone: "prototype", text: "Semantic retrieval, embeddings, document permissions and trustworthy knowledge.",
     items: [
       D("Hybrid keyword (BM25) + meaning (embeddings) ranking"), D("OpenAI embeddings when a key is set; built-in offline embeddings otherwise"), D("Permission-aware search (document access levels)"),
-      N("Vector database (pgvector) for large collections", "Elastic"), D("Search insights for admins: most-asked questions and questions your documents cannot answer"), N("Trained embeddings, relevance tuning and personalization", "Coveo, Elastic"),
+      N("Vector database (pgvector) for large collections", "Elastic"), D("Search insights for admins: most-asked questions and questions your documents cannot answer"), D("Relevance tuning: thumbs up/down on answers moves well-rated documents up and poorly rated ones down"), N("Trained embeddings and personalization", "Coveo, Elastic"),
       D("Verified knowledge: owners, review dates, “verified” badge and a review-due warning"),
       D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), N("Audio and video understanding in chat and Knowledge hub", "Gemini Enterprise"),
       D("Longer-term memory: personal notes the assistant keeps across chats (\"remember that...\")")] },
@@ -25,7 +25,7 @@ const PHASES: Phase[] = [
       D("Team lead plans, agents hand work to each other, one combined answer"), D("Proposed actions land in an approval inbox"),
       D("Agents calling safe read-only tools while they think (search, calculator, date, company memory), shown in the run trace"), N("Parallel agents and long-running background jobs"),
       D("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement (one-click install)"),
-      D("Model picker: an admin chooses the workspace model; automatic backup when busy"), N("Routing by task, cost or speed; Claude and open-source models", "Product guide, Onyx"),
+      D("Model picker: an admin chooses the workspace model; automatic backup when busy"), D("Smart routing: short simple questions use the faster model, bigger work keeps the workspace model"), N("Claude and open-source models", "Product guide, Onyx"),
       D("Agent tracing, saved test cases and performance monitoring"),
       D("Brand voice and content rules that every answer follows"), D("Approved templates and content guardrails such as blocked terms")] },
   { n: 4, title: "Enterprise integrations and automation", status: "Prototype", tone: "prototype", text: "Connect business applications, keep their knowledge in sync and automate real work.",
@@ -46,7 +46,7 @@ const PHASES: Phase[] = [
       D("Password reset by admin-issued link"), N("Single sign-on (SAML / OIDC) with your identity provider"), N("Encryption at rest, backups, billing, cloud deployment, monitoring"),
       D("Usage and cost analytics: tokens per feature, model and person, what the use would cost on a paid plan, workflow completion, agent performance"),
       D("Share agents and workflows: choose who can use them (everyone, editors, admins) and send a copy to another workspace"),
-      N("Share knowledge folders across teams and per-team workspaces inside one company", "Product guide"),
+      D("Share a Knowledge hub folder as a copy to another workspace you belong to"),
       D("Agent lifecycle management and data-loss prevention controls"),
       N("Subscription tiers: Basic, Professional, Enterprise, with usage limits", "Product guide"),
       D("Self-hosting package (Docker): Dockerfile, compose file and guide (not yet tested on a live server)")] },
@@ -55,7 +55,7 @@ const PHASES: Phase[] = [
       D("Company Memory: facts every answer respects (projects, decisions and customers can be added as facts)"),
       D("Plain-English automation: describe a task, NEXORA drafts the workflow steps for you to review"),
       D("Process mining: completion, timing, slowest step and where automations stop"), N("Process automation (RPA-style robots)", "UiPath"),
-      N("Industry packs, for example telecom and network operations", "Ericsson NetCloud Assistant"),
+      D("Industry agent packs: telecom and network operations, healthcare admin, retail, manufacturing, education"),
       N("Private or on-premise deployment with private AI models", "Ericsson, Onyx")] }
 ];
 

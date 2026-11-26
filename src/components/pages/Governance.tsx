@@ -150,22 +150,23 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
-  const [data, setData] = useState<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; models: string[]; defaultModel: string } | null>(null);
+  const [data, setData] = useState<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; routing?: string; models: string[]; defaultModel: string } | null>(null);
   const [blocked, setBlocked] = useState("");
   const [dlp, setDlp] = useState("off");
   const [templates, setTemplates] = useState("");
   const [model, setModel] = useState("");
+  const [routing, setRouting] = useState("off");
   const [voice, setVoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; models: string[]; defaultModel: string }>("/api/settings")
-      .then(d => { setData(d); setModel(d.model); setVoice(d.brandVoice); setBlocked(d.blockedTerms || ""); setDlp(d.dlpMode || "off"); setTemplates(d.approvedTemplates || ""); })
+    api<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; routing?: string; models: string[]; defaultModel: string }>("/api/settings")
+      .then(d => { setData(d); setModel(d.model); setVoice(d.brandVoice); setBlocked(d.blockedTerms || ""); setDlp(d.dlpMode || "off"); setTemplates(d.approvedTemplates || ""); setRouting(d.routing === "auto" ? "auto" : "off"); })
       .catch(e => setError(e instanceof Error ? e.message : "Could not load settings."));
   }, []);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
-    try { await sendJson("/api/settings", { model, brandVoice: voice, blockedTerms: blocked, dlpMode: dlp, approvedTemplates: templates }, "PUT"); ctx.notify("AI settings saved."); }
+    try { await sendJson("/api/settings", { model, brandVoice: voice, blockedTerms: blocked, dlpMode: dlp, approvedTemplates: templates, routing }, "PUT"); ctx.notify("AI settings saved."); }
     catch (err) { setError(err instanceof Error ? err.message : "Could not save."); }
     finally { setBusy(false); }
   }
@@ -181,6 +182,10 @@ function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) 
               <option value="">Default ({data.defaultModel})</option>
               {data.models.filter(m => m !== data.defaultModel).map(m => <option key={m} value={m}>{m}</option>)}
             </select>
+            <label className="toggle-row">
+              <input type="checkbox" disabled={!isAdmin} checked={routing === "auto"} onChange={e => setRouting(e.target.checked ? "auto" : "off")} />
+              <span><strong>Smart routing</strong><small>Short, simple questions use the faster backup model; longer or analytical work keeps the model above.</small></span>
+            </label>
             <p className="muted-note">If the chosen model is busy, NEXORA retries automatically on a backup. More models can be offered by listing them in the OPENAI_MODELS setting.</p>
           </div>
           <div>

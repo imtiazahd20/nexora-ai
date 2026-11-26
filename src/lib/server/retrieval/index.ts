@@ -6,6 +6,7 @@ import { cosine, fromBuffer, toBuffer } from "@/lib/server/retrieval/embeddings"
 import { fuseRankings, type Via } from "@/lib/server/retrieval/hybrid";
 import { getEmbedder, embeddingInfo, localEmbedder } from "@/lib/server/embedder";
 import type { Embedder } from "@/lib/server/retrieval/embeddings";
+import { voteTotals, voteFactor } from "@/lib/server/retrieval/votes";
 import { ROLES, ROLE_RANK, type Role } from "@/lib/permissions";
 
 /**
@@ -86,7 +87,10 @@ class HybridRetriever implements Retriever {
       try { meaning = await semantic(localEmbedder); } catch (e2) { console.error("[retrieval] semantic search unavailable:", e2 instanceof Error ? e2.message : e2); }
     }
 
-    const fused = fuseRankings(keyword, meaning);
+    const votes = await voteTotals(workspaceId).catch(() => new Map<string, number>());
+    const fused = fuseRankings(keyword, meaning)
+      .map(r => ({ ...r, fused: r.fused * voteFactor(votes.get(r.documentId)) }))
+      .sort((a, b) => b.fused - a.fused);
     if (!fused.length) return [];
     const best = fused[0].fused;
     const perDoc = new Map<string, number>();

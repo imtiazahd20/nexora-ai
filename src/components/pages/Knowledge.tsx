@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, BadgeCheck, BarChart3, Brain, Check, Clock, Eye, FileText, FolderOpen, Loader2, Lock, Plug, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { AlertCircle, BadgeCheck, BarChart3, Brain, Check, Clock, Eye, FileText, FolderOpen, Loader2, Lock, Plug, Search, Share2, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { api, formatBytes, prettyDate, remove, sendJson } from "@/lib/client/api";
 import { ROLES, ROLE_LABEL, ROLE_RANK, type Role } from "@/lib/permissions";
 import { Empty, InlineError, Modal, ModalHead, PageIntro } from "@/components/ui";
+import { ShareModal } from "@/components/pages/Share";
 import type { AppContext } from "@/components/App";
 import type { DocumentSummary } from "@/lib/types";
 
-type Insights = { total: number; withoutResults: number; averagePassages: number; top: { query: string; count: number }[]; missing: { query: string; count: number }[] };
+type Insights = { total: number; withoutResults: number; averagePassages: number; top: { query: string; count: number }[]; missing: { query: string; count: number }[]; lowRated?: { name: string; net: number; votes: number }[]; topRated?: { name: string; net: number; votes: number }[] };
 type Trust = "verified" | "review" | "unverified";
 const trustOf = (d: DocumentSummary): Trust => d.verifiedAt ? (d.reviewBy && new Date(d.reviewBy) < new Date() ? "review" : "verified") : "unverified";
 const TRUST_LABEL: Record<Trust, string> = { verified: "Verified", review: "Review due", unverified: "Not verified" };
@@ -40,6 +41,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
   const [access, setAccess] = useState<Role>("viewer");
   const [folder, setFolder] = useState("");
   const [folderFilter, setFolderFilter] = useState("");
+  const [shareFolder, setShareFolder] = useState("");
   const uploading = queue.some(q => q.status === "uploading");
   const [trustDoc, setTrustDoc] = useState<DocumentSummary | null>(null);
   const [trustOwner, setTrustOwner] = useState("");
@@ -152,6 +154,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
       )}
 
       {reviewDue > 0 && <div className="warning-strip"><Clock size={17} /><span><strong>{reviewDue} document{reviewDue === 1 ? " needs" : "s need"} a review.</strong> Their review date has passed, so the answers built on them may be out of date. Open the Trust badge to verify them again.</span></div>}
+      {shareFolder && <ShareModal kind="folder" id={shareFolder} name={shareFolder} ctx={ctx} onClose={() => setShareFolder("")} />}
       <datalist id="folder-options">{folders.map(f => <option key={f} value={f} />)}</datalist>
       <div className="panel document-panel">
         <div className="panel-head">
@@ -159,6 +162,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
           <div className="panel-tools">
             {folders.length > 0 && <select className="form-input role-select" aria-label="Filter by folder" value={folderFilter} onChange={e => setFolderFilter(e.target.value)}>
               <option value="">All folders</option>{folders.map(f => <option key={f} value={f}>{f}</option>)}<option value="__none">No folder</option></select>}
+            {ctx.can("write") && folderFilter && folderFilter !== "__none" && <button className="text-btn" onClick={() => setShareFolder(folderFilter)}><Share2 size={13} /> Share folder</button>}
             <div className="search-box"><Search size={15} /><input aria-label="Filter documents" placeholder="Filter by file name…" value={filter} onChange={e => setFilter(e.target.value)} /></div></div>
         </div>
         {filtered.length ? (
@@ -222,6 +226,10 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
           <div className="insight-lists">
             <div><h4>Most asked</h4>{insights.top.length ? <ul>{insights.top.map(q => <li key={q.query}><span>{q.query}</span><b>{q.count}×</b></li>)}</ul> : <p className="muted-note">No searches yet.</p>}</div>
             <div><h4>Not answered by your documents</h4>{insights.missing.length ? <ul>{insights.missing.map(q => <li key={q.query}><span>{q.query}</span><b>{q.count}×</b></li>)}</ul> : <p className="muted-note">Every search found something.</p>}</div>
+          </div>
+          <div className="insight-lists">
+            <div><h4>Rated helpful</h4>{insights.topRated?.length ? <ul>{insights.topRated.map(d => <li key={d.name}><span>{d.name}</span><b>+{d.net}</b></li>)}</ul> : <p className="muted-note">No thumbs-up on answers yet. Ratings make well-liked documents rank higher.</p>}</div>
+            <div><h4>Rated not helpful</h4>{insights.lowRated?.length ? <ul>{insights.lowRated.map(d => <li key={d.name}><span>{d.name}</span><b>{d.net}</b></li>)}</ul> : <p className="muted-note">Nothing marked unhelpful. These documents rank lower and may need updating.</p>}</div>
           </div>
         </div>
       )}

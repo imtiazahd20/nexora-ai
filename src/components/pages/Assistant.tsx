@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Paperclip, Pencil, Plus, Send, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowUpRight, BrainCircuit, History, Loader2, MessageSquare, Paperclip, Pencil, Plus, Send, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
 import { api, formatBytes, prettyDateTime, remove, sendJson, streamChat } from "@/lib/client/api";
 import type { ChatMessage, Conversation } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, SourceList, Sticker } from "@/components/ui";
@@ -169,7 +169,7 @@ export default function Assistant({ ctx, active }: { ctx: AppContext; active: bo
                       ? <div className="typing"><i /><i /><i /> Searching your knowledge and thinking</div>
                       : m.role === "assistant" && !m.error ? <Markdown>{m.content}</Markdown> : <div className="message-text">{m.content}</div>}
                     {m.role === "assistant" && m.content && !m.error && !(busy && i === messages.length - 1) && (
-                      <div className="message-foot"><SourceList sources={m.sources?.filter(s => m.content.includes(s.name))} /><CopyButton text={m.content} /></div>
+                      <div className="message-foot"><SourceList sources={m.sources?.filter(s => m.content.includes(s.name))} /><CopyButton text={m.content} />{m.sources?.some(s => m.content.includes(s.name)) && <RateButtons sources={m.sources.filter(s => m.content.includes(s.name))} />}</div>
                     )}
                     {m.error && <button className="text-btn" onClick={() => ctx.openSetupHelp()}>AI connection help</button>}
                   </div>
@@ -231,5 +231,21 @@ function MyMemory({ onClose }: { onClose: () => void }) {
       {!facts ? <p className="muted-note"><Loader2 size={14} className="spin" /> Loading…</p> : !facts.length ? <p className="muted-note">No notes yet.</p> : facts.map(f => (
         <div key={f.id} className="history-row" style={{ cursor: "default" }}><span>{f.fact}</span><button className="icon-btn danger-hover" onClick={() => del(f.id)} aria-label={`Remove: ${f.fact}`}><Trash2 size={15} /></button></div>))}
     </Modal>
+  );
+}
+
+/** Thumbs up / down on an answer; teaches search which documents help. */
+function RateButtons({ sources }: { sources: { id: string; name: string }[] }) {
+  const [rating, setRating] = useState<0 | 1 | -1>(0);
+  async function rate(value: 1 | -1) {
+    const next = rating === value ? 0 : value;
+    setRating(next);
+    try { await sendJson("/api/chat/rate", { rating: next, documentIds: sources.map(s => s.id) }); } catch { setRating(rating); }
+  }
+  return (
+    <span className="rate-btns">
+      <button className={`icon-btn ${rating === 1 ? "active" : ""}`} onClick={() => rate(1)} aria-label="Helpful answer" aria-pressed={rating === 1} title="Helpful"><ThumbsUp size={14} /></button>
+      <button className={`icon-btn ${rating === -1 ? "active" : ""}`} onClick={() => rate(-1)} aria-label="Not helpful" aria-pressed={rating === -1} title="Not helpful"><ThumbsDown size={14} /></button>
+    </span>
   );
 }

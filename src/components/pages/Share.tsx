@@ -7,7 +7,7 @@ import { InlineError, Modal, ModalHead } from "@/components/ui";
 import type { AppContext } from "@/components/App";
 
 /** Copies an agent or automation into another workspace the person belongs to (they need the editor role there). */
-export function ShareModal({ kind, id, name, ctx, onClose }: { kind: "agent" | "automation"; id: string; name: string; ctx: AppContext; onClose: () => void }) {
+export function ShareModal({ kind, id, name, ctx, onClose }: { kind: "agent" | "automation" | "folder"; id: string; name: string; ctx: AppContext; onClose: () => void }) {
   const options = (ctx.session.workspaces || []).filter(w => w.id !== ctx.session.workspace?.id && w.role !== "viewer");
   const [target, setTarget] = useState(options[0]?.id || "");
   const [busy, setBusy] = useState(false);
@@ -20,7 +20,7 @@ export function ShareModal({ kind, id, name, ctx, onClose }: { kind: "agent" | "
   }
   return (
     <Modal onClose={onClose} label={`Share ${name}`}>
-      <ModalHead eyebrow="Share" icon={<Share2 size={13} />} title={`Share "${name}"`} subtitle="Sends a separate copy to another workspace you belong to. Later edits do not travel between the two copies." onClose={onClose} />
+      <ModalHead eyebrow="Share" icon={<Share2 size={13} />} title={`Share "${name}"`} subtitle={kind === "folder" ? "Sends a separate copy of every document you can open in this folder to another workspace you belong to. Later changes do not travel." : "Sends a separate copy to another workspace you belong to. Later edits do not travel between the two copies."} onClose={onClose} />
       <InlineError message={error} />
       {options.length ? (<>
         <label className="field-label" htmlFor="share-target">Share with workspace</label>

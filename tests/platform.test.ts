@@ -9,6 +9,7 @@ process.env.NEXORA_DB_PATH = path.join(dir, "test.sqlite");
 if (process.env.NEXORA_TEST_DB === "pglite") process.env.NEXORA_DB_DRIVER = "pglite"; // run the same tests on Postgres: NEXORA_TEST_DB=pglite npm test
 process.env.NEXORA_UPLOAD_DIR = path.join(dir, "uploads");
 process.env.OPENAI_API_KEY = "";
+process.env.OPENAI_FALLBACK_MODEL = "lite-x";
 process.env.NEXORA_EMBEDDINGS = "local";
 
 type Mods = {
@@ -532,5 +533,36 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     const r = await t.runToolLoop(fake as never, [{ role: "system", content: "TOOLS" }, { role: "user", content: "x" }], { workspaceId: "ws-a", role: "admin" }, 4, [{ role: "system", content: "PLAIN" }, { role: "user", content: "x" }]);
     expect(r.output).toBe("plain answer");
     expect(n).toBe(2);
+  });
+  it("smart routing sends only short simple requests to the light model", async () => {
+    const { routeModel } = await import("@/lib/server/settings");
+    expect(routeModel({ model: "big", routing: "off" }, "hi")).toBe("big");
+    expect(routeModel({ model: "big", routing: "auto" }, "What time is the office open?")).toBe("lite-x");
+    expect(routeModel({ model: "big", routing: "auto" }, "Analyze our Q3 results")).toBe("big");
+    expect(routeModel({ model: "big", routing: "auto" }, "x".repeat(300))).toBe("big");
+    expect(routeModel({ model: "big", routing: "auto" }, "hi", { heavy: true })).toBe("big");
+  });
+  it("document ratings nudge search ranking and stay per workspace", async () => {
+    const v = await import("@/lib/server/retrieval/votes");
+    expect(v.voteFactor(undefined)).toBe(1);
+    expect(v.voteFactor(100)).toBeCloseTo(1.4);
+    expect(v.voteFactor(-100)).toBeCloseTo(0.6);
+    await addDoc("ws-a", "vote-1", "vote-one.txt", "Parking permits are issued by facilities on request.", "viewer");
+    await addDoc("ws-a", "vote-2", "vote-two.txt", "Parking permits are issued by facilities on request.", "viewer");
+    const rank = async () => (await m.retrieval.retriever.search({ workspaceId: "ws-a", role: "admin", query: "parking permits facilities" })).map(p => p.documentId).filter(d => d.startsWith("vote-"));
+    const before = await rank();
+    const loser = before[0];
+    for (const u of ["u1", "u2", "u3"]) await m.db.prepare("INSERT INTO doc_votes (workspace_id, document_id, user_id, vote, updated_at) VALUES ('ws-a', ?, ?, -1, ?)").run(loser, u, new Date().toISOString());
+    const after = await rank();
+    expect(after[0]).not.toBe(loser);
+    expect((await v.voteTotals("ws-b")).size).toBe(0);
+  });
+  it("industry packs are installable and unique", async () => {
+    const { AGENT_PACKS } = await import("@/lib/server/seed");
+    const ids = AGENT_PACKS.map(p => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ["telecom", "healthcare", "retail", "manufacturing", "education"]) expect(ids).toContain(id);
+    const names = AGENT_PACKS.flatMap(p => p.agents.map(a => a.name));
+    expect(new Set(names).size).toBe(names.length);
   });
 });

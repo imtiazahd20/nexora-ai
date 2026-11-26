@@ -9,7 +9,7 @@ import { buildMessages, friendlyAiError, getModel, type ChatMessage, type ImageA
 import { extractText, IngestError, validateUpload } from "@/lib/server/ingest";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
-import { getSettings } from "@/lib/server/settings";
+import { getSettings, routeModel } from "@/lib/server/settings";
 import { jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -98,7 +98,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   const remembered = parseRememberRequest(prompt);
   if (remembered) await addUserFact(workspaceId, ctx.userId, remembered);
   const personal = await userMemoryBlock(workspaceId, ctx.userId);
-  try { model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "chat" }, settings.terms); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
+  try { model = getModel(routeModel(settings, prompt, { heavy: files.length > 0 }), { workspaceId, userId: ctx.userId, feature: "chat" }, settings.terms); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
   let conversationId = input.conversationId;
   if (conversationId && !(await db.prepare("SELECT 1 FROM conversations WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)").get(conversationId, workspaceId, ctx.userId))) {

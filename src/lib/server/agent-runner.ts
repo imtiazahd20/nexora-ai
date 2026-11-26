@@ -4,7 +4,7 @@ import db from "@/lib/server/db";
 import { buildMessages, getModel } from "@/lib/server/ai";
 import { dlpGate } from "@/lib/server/guardrails";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
-import { getSettings } from "@/lib/server/settings";
+import { getSettings, routeModel } from "@/lib/server/settings";
 import { HttpError } from "@/lib/server/http";
 import { canSeeDocument } from "@/lib/permissions";
 import { audit } from "@/lib/server/workspace";
@@ -33,7 +33,7 @@ export async function runAgent(ctx: RunCtx, agentId: string, task: string, opts:
   const retrievalMs = Date.now() - started;
   let sources = uniqueSources(context);
 
-  const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
+  const model = getModel(routeModel(settings, task, { heavy: Boolean(agent.useTools) || agent.instructions.length > 600 }), { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
   const build = (extra: string) => buildMessages({
     system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.${extra}`,
     prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.promptExtras, blockedTerms: settings.terms

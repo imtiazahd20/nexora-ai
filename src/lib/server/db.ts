@@ -264,6 +264,14 @@ async function migrate(driver: Driver) {
     model TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS doc_votes (
+    workspace_id TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    vote INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (document_id, user_id)
+  );
   CREATE TABLE IF NOT EXISTS search_log (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -476,6 +484,7 @@ async function migrate(driver: Driver) {
   await addColumn(x, "workspace_settings", "blocked_terms", "TEXT NOT NULL DEFAULT ''");
   await addColumn(x, "workspace_settings", "dlp_mode", "TEXT NOT NULL DEFAULT 'off'");
   await addColumn(x, "workspace_settings", "approved_templates", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "workspace_settings", "routing", "TEXT NOT NULL DEFAULT 'off'");
   await addColumn(x, "agents", "status", "TEXT NOT NULL DEFAULT 'active'");
   await addColumn(x, "agent_runs", "trace", "TEXT NOT NULL DEFAULT '{}'");
   await addColumn(x, "automations", "version", "INTEGER NOT NULL DEFAULT 1");

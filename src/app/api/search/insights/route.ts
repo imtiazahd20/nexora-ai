@@ -22,10 +22,16 @@ export const GET = guarded("manage", async (_request, ctx) => {
     }
     return [...map.values()].sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1)).slice(0, 8);
   };
+  const rated = (await db.prepare(
+    `SELECT d.name, SUM(v.vote) as net, COUNT(*) as votes FROM doc_votes v JOIN documents d ON d.id = v.document_id
+      WHERE v.workspace_id = ? GROUP BY d.id, d.name ORDER BY net ASC, votes DESC LIMIT 20`
+  ).all(ctx.workspaceId)) as { name: string; net: number | string; votes: number | string }[];
+  const ratings = rated.map(r => ({ name: r.name, net: Number(r.net), votes: Number(r.votes) }));
   const empty = rows.filter(r => r.results === 0);
   return NextResponse.json({
     total: rows.length, withoutResults: empty.length,
     averagePassages: rows.length ? Math.round((rows.reduce((a, r) => a + r.results, 0) / rows.length) * 10) / 10 : 0,
-    top: group(rows), missing: group(empty)
+    top: group(rows), missing: group(empty),
+    lowRated: ratings.filter(r => r.net < 0).slice(0, 5), topRated: ratings.filter(r => r.net > 0).reverse().slice(0, 5)
   });
 });

@@ -902,3 +902,5 @@ select.form-input { appearance: auto; }
 .trace-box { margin-top: 8px; font-size: 13px; }
 .trace-box summary { cursor: pointer; font-weight: 700; }
 .trace-box ul { margin: 6px 0 0 18px; }
+
+.rate-btns{display:inline-flex;gap:2px;margin-left:6px}.rate-btns .icon-btn.active{color:var(--accent,#2f6f4f);background:rgba(0,0,0,.07)}
