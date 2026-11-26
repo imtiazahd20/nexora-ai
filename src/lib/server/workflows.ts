@@ -7,7 +7,7 @@ import { retriever, uniqueSources, type Source } from "@/lib/server/retrieval";
 import { createApproval } from "@/lib/server/approvals-store";
 import { getDriver } from "@/lib/server/connectors";
 import type { RankedPassage } from "@/lib/server/retrieval/lexical";
-import type { Role } from "@/lib/permissions";
+import { canSeeDocument, type Role } from "@/lib/permissions";
 import { HttpError } from "@/lib/server/http";
 import type { RunStatus, StepDef, WorkflowStep, WorkflowTemplate } from "@/lib/types";
 
@@ -58,14 +58,31 @@ export const BUILTIN_TEMPLATES: Builtin[] = [
 
 type CustomRow = { id: string; name: string; description: string; steps: string };
 
-export async function listTemplates(workspaceId: string): Promise<WorkflowTemplate[]> {
-  const custom = ((await db.prepare("SELECT id, name, description, steps FROM automations WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId)) as CustomRow[])
-    .map((r): WorkflowTemplate => ({ key: r.id, name: r.name, description: r.description || "Custom automation", icon: "zap", builtin: false, placeholder: "Describe the task or paste context for this automation…", steps: JSON.parse(r.steps) }));
+/** "Who can use it": an automation set to editors or admins is hidden from, and cannot be run by, lower roles. */
+export const canUse = (role: string, access: string | undefined) => canSeeDocument(role as Role, access || "viewer");
+
+/** Pass `role` to hide automations that person may not use; leave it out to get everything (internal use). */
+export async function listTemplates(workspaceId: string, role?: string): Promise<WorkflowTemplate[]> {
+  const custom = ((await db.prepare("SELECT id, name, description, steps, version, access FROM automations WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId)) as (CustomRow & { version: number; access: string })[])
+    .map((r): WorkflowTemplate => ({ key: r.id, name: r.name, description: r.description || "Custom automation", icon: "zap", builtin: false, placeholder: "Describe the task or paste context for this automation…", steps: JSON.parse(r.steps), version: Number(r.version) || 1, access: (r.access || "viewer") as "viewer" }))
+    .filter(t => !role || canUse(role, t.access));
   return [...BUILTIN_TEMPLATES.map(({ system: _s, ...t }) => t), ...custom];
 }
 
 export async function findTemplate(workspaceId: string, key: string) {
   return (await listTemplates(workspaceId)).find(t => t.key === key);
+}
+
+/** Evaluates a condition step against the person's input or the previous step's text. */
+export function checkCondition(def: Extract<StepDef, { type: "condition" }>, state: { input: string; last: string }) {
+  const text = (def.field === "input" ? state.input : state.last).toLowerCase();
+  const value = (def.value || "").toLowerCase();
+  switch (def.operator) {
+    case "contains": return value ? text.includes(value) : true;
+    case "not_contains": return value ? !text.includes(value) : true;
+    case "is_empty": return !text.trim();
+    default: return !!text.trim();
+  }
 }
 
 export function render(template: string, vars: { input: string; last: string }) {
@@ -96,6 +113,7 @@ export async function preflight(workspaceId: string, template: WorkflowTemplate)
 export async function runWorkflow(ctx: RunContext, key: string, input: string) {
   const template = (await findTemplate(ctx.workspaceId, key));
   if (!template) throw new HttpError("Unknown workflow.", 404);
+  if (!canUse(ctx.role, template.access)) throw new HttpError("This automation is limited to a higher role.", 403);
   (await preflight(ctx.workspaceId, template));
   const id = randomUUID();
   const steps: WorkflowStep[] = template.steps.map(s => ({ name: s.name || defaultName(s), type: s.type, status: "pending", durationMs: 0 }));
@@ -108,7 +126,7 @@ export async function runWorkflow(ctx: RunContext, key: string, input: string) {
 }
 
 function defaultName(s: StepDef) {
-  return s.type === "retrieve" ? "Retrieve company knowledge" : s.type === "ai" ? "Generate with AI" : s.type === "approval" ? "Human approval" : `Run ${s.connector} action`;
+  return s.type === "retrieve" ? "Retrieve company knowledge" : s.type === "ai" ? "Generate with AI" : s.type === "condition" ? "Check a condition" : s.type === "approval" ? "Human approval" : `Run ${s.connector} action`;
 }
 
 async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTemplate; steps: WorkflowStep[]; state: RunState; from: number; startedAt: number; baseMs: number }) {
@@ -119,6 +137,7 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
 
   for (let i = a.from; i < template.steps.length; i++) {
     const def = template.steps[i];
+    if (steps[i].status === "skipped") continue; // a condition earlier in the run decided to skip this step
     const t0 = Date.now();
     steps[i].status = "running";
     try {
@@ -127,13 +146,32 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         state.passages = found.map(p => ({ documentId: p.documentId, documentName: p.documentName, text: p.text, score: p.score }));
         state.sources = uniqueSources(found);
         steps[i].detail = `${found.length} passage${found.length === 1 ? "" : "s"} from ${state.sources.length} source${state.sources.length === 1 ? "" : "s"}`;
+        steps[i].output = state.sources.map(s => s.name).join(", ").slice(0, 400);
+      } else if (def.type === "condition") {
+        const ok = checkCondition(def, state);
+        steps[i].detail = ok ? "Condition met: continuing" : def.otherwise === "stop" ? "Condition not met: the workflow stopped here" : `Condition not met: skipped the next ${Math.max(1, def.skip || 1)} step(s)`;
+        if (!ok) {
+          if (def.otherwise === "stop") { steps[i].status = "completed"; steps[i].durationMs = Date.now() - t0; for (let j = i + 1; j < steps.length; j++) steps[j].status = "skipped"; break; }
+          for (let j = i + 1; j <= i + Math.max(1, def.skip || 1) && j < steps.length; j++) steps[j].status = "skipped";
+        }
       } else if (def.type === "ai") {
         const settings = await getSettings(ctx.workspaceId);
-        const model = getModel(settings.model);
+        const model = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "workflow" });
         const context = state.passages as unknown as RankedPassage[];
         const prompt = state.last ? `${state.input}\n\nOutput of the previous step:\n${state.last}` : state.input;
-        state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice }));
-        steps[i].detail = `${state.last.length} characters written`;
+        const tries = 1 + Math.min(3, Math.max(0, def.retries || 0));
+        for (let attempt = 1; ; attempt++) {
+          try {
+            state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice }));
+            steps[i].attempts = attempt;
+            break;
+          } catch (err) {
+            if (attempt >= tries) throw err;
+            await new Promise(r => setTimeout(r, 800 * attempt));
+          }
+        }
+        steps[i].detail = `${state.last.length} characters written${(steps[i].attempts || 1) > 1 ? ` (succeeded on attempt ${steps[i].attempts})` : ""}`;
+        steps[i].output = state.last.slice(0, 600);
       } else if (def.type === "approval") {
         const approval = (await createApproval({
           workspaceId: ctx.workspaceId, kind: "workflow_step", title: `${template.name}: ${def.name || "Review"}`,

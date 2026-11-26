@@ -878,3 +878,16 @@ select.form-input { appearance: auto; }
 .fb-reply-body { flex: 1; min-width: 0; background: var(--card2); border: 2px solid var(--ink); border-radius: 4px 14px 14px 14px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
 .fb-thread-replies .fb-send .primary-btn { height: 40px; padding: 0 14px; font-size: 14px; }
 .fb-thread-replies .form-input { height: 40px; }
+
+/* Batch 2: workflow builder, analytics, sharing */
+.flow-chip.condition { background: var(--yellow); color: var(--on-color); }
+.flow-chip.version { background: var(--card2); color: var(--text); }
+.step-trace { margin-top: 4px; font-size: 12.5px; }
+.step-trace summary { cursor: pointer; color: var(--muted); }
+.step-trace pre { margin: 6px 0 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card2); border: 1.5px dashed var(--ink); border-radius: 10px; max-height: 160px; overflow: auto; font-family: inherit; }
+.version-list { margin: 12px 0 0; border: var(--bw) dashed var(--ink); border-radius: 12px; padding: 8px 12px; }
+.version-list summary { cursor: pointer; font-weight: 700; }
+.version-list ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.version-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 13.5px; }
+.usage-tile.wide { max-width: 260px; }
+.agent-share { margin-top: 6px; align-self: flex-start; }

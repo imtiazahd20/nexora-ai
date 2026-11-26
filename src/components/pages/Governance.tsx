@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Analytics from "@/components/pages/Analytics";
 import { Activity, Check, Database, FileWarning, KeyRound, Loader2, Lock, Mail, ShieldAlert, ShieldCheck, Trash2, UserCheck, UserPlus, X } from "lucide-react";
 import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
 import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
@@ -22,7 +23,7 @@ const CONTROLS: Control[] = [
   { icon: <Lock />, title: "Encryption, backups & key management", status: "Planned", text: "Encryption at rest, managed keys, backups and deletion workflows. Data is currently stored unencrypted in local SQLite." }
 ];
 
-type Tab = "controls" | "team" | "ai" | "audit";
+type Tab = "controls" | "team" | "ai" | "usage" | "audit";
 
 export default function Governance({ ctx }: { ctx: AppContext }) {
   const ai = ctx.stats.ai;
@@ -32,7 +33,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
     <div className="page-stack">
       <PageIntro eyebrow="Trust & control" tone="lime" title="Governance" text="Who can do what, what the AI may see, and a record of everything that happened." />
       <div className="tabs" role="tablist" aria-label="Governance sections">
-        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
+        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["usage", "Usage & cost"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -54,6 +55,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}
+      {tab === "usage" && (isAdmin ? <Analytics /> : <p className="muted-note">Only admins can see usage and cost.</p>)}
       {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
     </div>
   );

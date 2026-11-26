@@ -2,6 +2,7 @@ import "server-only";
 import OpenAI from "openai";
 import { allowedModels, config } from "@/lib/server/config";
 import type { RankedPassage } from "@/lib/server/retrieval/lexical";
+import { estimateTokens, recordUsage, type UsageTrack } from "@/lib/server/usage";
 
 /**
  * Model provider layer. The API key is read from server environment variables only and is never
@@ -34,8 +35,10 @@ function isTransient(e: unknown) {
 class OpenAIChatModel implements ChatModel {
   private client: OpenAI;
   private primary: string;
-  constructor(primary: string) {
+  private track?: UsageTrack;
+  constructor(primary: string, track?: UsageTrack) {
     this.primary = primary;
+    this.track = track;
     this.client = new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 45_000, maxRetries: 0 });
   }
   /** Main model, then the fallback model, then the main model once more after a pause. */
@@ -52,7 +55,9 @@ class OpenAIChatModel implements ChatModel {
     for (let i = 0; i < models.length; i++) {
       try {
         const res = await this.client.chat.completions.create({ model: models[i], temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[] });
-        return res.choices[0]?.message?.content?.trim() || "I couldn't generate a response.";
+        const text = res.choices[0]?.message?.content?.trim() || "I couldn't generate a response.";
+        await this.log(models[i], messages, text, res.usage ?? undefined);
+        return text;
       } catch (e) {
         last = e;
         if (!isTransient(e) || i === models.length - 1) throw e;
@@ -61,16 +66,26 @@ class OpenAIChatModel implements ChatModel {
     }
     throw last;
   }
+  private async log(model: string, messages: ChatMessage[], output: string, usage?: { prompt_tokens?: number; completion_tokens?: number }) {
+    if (!this.track) return;
+    if (usage && (usage.prompt_tokens || usage.completion_tokens)) return void (await recordUsage(this.track, model, usage.prompt_tokens || 0, usage.completion_tokens || 0, false));
+    const input = messages.map(m => typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("")).join("\n");
+    await recordUsage(this.track, model, estimateTokens(input), estimateTokens(output), true);
+  }
   async *stream(messages: ChatMessage[]) {
     const models = this.attempts();
     for (let i = 0; i < models.length; i++) {
       let started = false;
+      let written = "";
+      let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
       try {
-        const res = await this.client.chat.completions.create({ model: models[i], temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[], stream: true });
+        const res = await this.client.chat.completions.create({ model: models[i], temperature: 0.2, messages: messages as OpenAI.Chat.ChatCompletionMessageParam[], stream: true, stream_options: { include_usage: true } });
         for await (const part of res) {
+          if (part.usage) usage = part.usage;
           const delta = part.choices[0]?.delta?.content;
-          if (delta) { started = true; yield delta; }
+          if (delta) { started = true; written += delta; yield delta; }
         }
+        await this.log(models[i], messages, written, usage);
         return;
       } catch (e) {
         if (started || !isTransient(e) || i === models.length - 1) throw e;
@@ -81,9 +96,9 @@ class OpenAIChatModel implements ChatModel {
 }
 
 /** `model` is the workspace's chosen model (from Governance); anything not on the allowed list is ignored. */
-export function getModel(model?: string): ChatModel {
+export function getModel(model?: string, track?: UsageTrack): ChatModel {
   if (!config.ai.apiKey) throw new AiNotConfiguredError();
-  return new OpenAIChatModel(model && allowedModels().includes(model) ? model : config.ai.model);
+  return new OpenAIChatModel(model && allowedModels().includes(model) ? model : config.ai.model, track);
 }
 
 export const SECURITY_RULES =

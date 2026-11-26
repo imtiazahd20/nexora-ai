@@ -282,6 +282,28 @@ async function migrate(driver: Driver) {
     mentions TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS ai_usage (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    user_id TEXT,
+    feature TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    estimated INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS automation_versions (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    automation_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    steps TEXT NOT NULL,
+    saved_by TEXT,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS feedback_replies (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -404,6 +426,9 @@ async function migrate(driver: Driver) {
   await addColumn(x, "documents", "verified_at", "TEXT");
   await addColumn(x, "documents", "verified_by", "TEXT");
   await addColumn(x, "documents", "review_by", "TEXT");
+  await addColumn(x, "automations", "version", "INTEGER NOT NULL DEFAULT 1");
+  await addColumn(x, "automations", "access", "TEXT NOT NULL DEFAULT 'viewer'");
+  await addColumn(x, "agents", "access", "TEXT NOT NULL DEFAULT 'viewer'");
   await addColumn(x, "agents", "use_knowledge", "INTEGER NOT NULL DEFAULT 1");
   await addColumn(x, "messages", "sources", "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(x, "workflow_runs", "workflow_key", "TEXT");

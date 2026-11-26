@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowDown, ArrowUp, Check, CircleX, Clock, FileText, Hourglass, Loader2, Plus, RotateCcw, Search, Send,
-  SkipForward, Sparkles, Trash2, Workflow, Zap
+  Activity, AlertTriangle, ArrowDown, ArrowUp, Check, CircleX, Clock, FileText, GitBranch, Hourglass, Loader2, Plus, RotateCcw, Search, Send,
+  Settings2, Share2, SkipForward, Sparkles, Trash2, Workflow, Zap
 } from "lucide-react";
 import { api, prettyDateTime, sendJson, ApiError, remove } from "@/lib/client/api";
 import type { Connector, StepDef, WorkflowRun, WorkflowStep, WorkflowTemplate } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, PageIntro, SourceList, StatusBadge } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import { ShareModal } from "@/components/pages/Share";
 
 const ICONS: Record<string, typeof Search> = { search: Search, file: FileText, check: Check, sparkles: Sparkles, alert: AlertTriangle, send: Send, zap: Zap };
-const TYPE_LABEL: Record<StepDef["type"], string> = { retrieve: "Search knowledge", ai: "AI writes", approval: "Human review", action: "Connector action" };
+const TYPE_LABEL: Record<StepDef["type"], string> = { retrieve: "Search knowledge", ai: "AI writes", condition: "If / then", approval: "Human review", action: "Connector action" };
+const ACCESS_LABEL = { viewer: "Everyone", editor: "Editors and admins", admin: "Admins only" } as const;
 
 export default function Workflows({ ctx, active }: { ctx: AppContext; active: boolean }) {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -21,7 +23,8 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [current, setCurrent] = useState<WorkflowRun | null>(null);
-  const [builder, setBuilder] = useState(false);
+  const [builder, setBuilder] = useState<WorkflowTemplate | "new" | null>(null);
+  const [sharing, setSharing] = useState<WorkflowTemplate | null>(null);
   const canRun = ctx.can("run");
 
   const load = useCallback(async () => {
@@ -66,7 +69,7 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
   return (
     <div className="page-stack">
       <PageIntro eyebrow="Move work forward" tone="lime" title="Workflow lab" text="Run repeatable automations. They can search knowledge, write with AI, ask a human, and act in your connected tools after approval."
-        action={ctx.can("write") ? <button className="primary-btn" onClick={() => setBuilder(true)}><Plus size={16} /> Build an automation</button> : undefined} />
+        action={ctx.can("write") ? <button className="primary-btn" onClick={() => setBuilder("new")}><Plus size={16} /> Build an automation</button> : undefined} />
       <div className="workflow-layout">
         <div className="panel workflow-builder">
           <div className="panel-head"><div><h3>New workflow run</h3><p>Choose an automation and provide the task context.</p></div>
@@ -85,7 +88,11 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
           {template && (
             <div className="flow-preview" aria-label="Steps in this automation">
               {template.steps.map((s, i) => <span key={i} className={`flow-chip ${s.type}`}>{i + 1}. {s.name || TYPE_LABEL[s.type]}</span>)}
-              {!template.builtin && canRun && <button className="text-btn" onClick={() => deleteCustom(template)}><Trash2 size={13} /> Delete</button>}
+              {!template.builtin && ctx.can("write") && <>
+                <span className="flow-chip version">v{template.version || 1} · {ACCESS_LABEL[template.access || "viewer"]}</span>
+                <button className="text-btn" onClick={() => setBuilder(template)}><Settings2 size={13} /> Edit</button>
+                <button className="text-btn" onClick={() => setSharing(template)}><Share2 size={13} /> Share</button>
+                <button className="text-btn" onClick={() => deleteCustom(template)}><Trash2 size={13} /> Delete</button></>}
             </div>
           )}
           <label className="field-label" htmlFor="workflow-input">Your input</label>
@@ -144,7 +151,8 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
         ) : <p className="muted-note">No runs yet.</p>}
       </div>
       <div className="info-strip"><Activity size={17} /><span>Connector actions always wait for an admin&apos;s approval. With sandbox connectors, approved actions are recorded in NEXORA only — nothing reaches a real system.</span></div>
-      {builder && <Builder onClose={() => setBuilder(false)} onSaved={async (key) => { setBuilder(false); await load(); setSelected(key); ctx.notify("Automation saved."); }} />}
+      {builder && <Builder initial={builder === "new" ? undefined : builder} onClose={() => setBuilder(null)} onSaved={async (key) => { setBuilder(null); await load(); setSelected(key); ctx.notify("Automation saved."); }} />}
+      {sharing && <ShareModal kind="automation" id={sharing.id ?? sharing.key} name={sharing.name} ctx={ctx} onClose={() => setSharing(null)} />}
     </div>
   );
 }
@@ -155,7 +163,8 @@ function StepList({ steps }: { steps: WorkflowStep[] }) {
       {steps.map((s, i) => (
         <li key={i} className={s.status}>
           {s.status === "completed" ? <Check size={13} /> : s.status === "failed" ? <CircleX size={13} /> : s.status === "waiting" ? <Hourglass size={13} /> : s.status === "skipped" ? <SkipForward size={13} /> : s.status === "running" ? <Loader2 size={13} className="spin" /> : <Clock size={13} />}
-          <span>{s.name}{s.detail && <em className="step-detail">{s.detail}</em>}</span>
+          <span>{s.name}{s.detail && <em className="step-detail">{s.detail}</em>}
+            {s.output && <details className="step-trace"><summary>Trace: what this step produced</summary><pre>{s.output}</pre></details>}</span>
           <small>{s.status === "completed" || s.status === "failed" ? `${s.durationMs} ms` : s.status}</small>
         </li>
       ))}
@@ -166,22 +175,33 @@ function StepList({ steps }: { steps: WorkflowStep[] }) {
 type DraftStep = StepDef & { _k: number };
 let counter = 0;
 
-function Builder({ onClose, onSaved }: { onClose: () => void; onSaved: (key: string) => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [steps, setSteps] = useState<DraftStep[]>([{ type: "retrieve", _k: counter++ }, { type: "ai", instruction: "", _k: counter++ }]);
+type Version = { version: number; name: string; savedBy: string | null; createdAt: string };
+
+function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; onClose: () => void; onSaved: (key: string) => void }) {
+  const [name, setName] = useState(initial?.name || "");
+  const [description, setDescription] = useState(initial?.description === "Custom automation" ? "" : initial?.description || "");
+  const [access, setAccess] = useState<"viewer" | "editor" | "admin">(initial?.access || "viewer");
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [steps, setSteps] = useState<DraftStep[]>(initial ? initial.steps.map(s => ({ ...s, _k: counter++ }) as DraftStep) : [{ type: "retrieve", _k: counter++ }, { type: "ai", instruction: "", _k: counter++ }]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useEffect(() => { if (initial?.id) api<{ versions: Version[] }>(`/api/automations?id=${encodeURIComponent(initial.id)}`).then(d => setVersions(d.versions)).catch(() => {}); }, [initial?.id]);
+  async function restore(v: number) {
+    if (!initial?.id || !confirm(`Restore version ${v}? It is saved as a new version, so nothing is lost.`)) return;
+    try { await sendJson("/api/automations", { id: initial.id, restoreVersion: v }, "PUT"); onSaved(initial.id); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not restore."); }
+  }
   useEffect(() => { api<{ connectors: Connector[] }>("/api/integrations").then(d => setConnectors(d.connectors.filter(c => c.actions?.length))).catch(() => {}); }, []);
 
   const set = (i: number, patch: Partial<StepDef>) => setSteps(s => s.map((x, j) => j === i ? ({ ...x, ...patch } as DraftStep) : x));
   const move = (i: number, d: number) => setSteps(s => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const add = (type: StepDef["type"]) => setSteps(s => {
-    if (s.length >= 8) return s;
+    if (s.length >= 12) return s;
     const c = connectors[0];
     const step: DraftStep = type === "retrieve" ? { type, _k: counter++ }
       : type === "ai" ? { type, instruction: "", _k: counter++ }
+      : type === "condition" ? { type, field: "last", operator: "contains", value: "", otherwise: "stop", skip: 1, _k: counter++ }
       : type === "approval" ? { type, message: "", _k: counter++ }
       : { type: "action", connector: c?.id || "", action: c?.actions?.[0]?.id || "", params: {}, _k: counter++ };
     return [...s, step];
@@ -190,21 +210,25 @@ function Builder({ onClose, onSaved }: { onClose: () => void; onSaved: (key: str
   async function save() {
     setSaving(true); setError("");
     try {
-      const body = { name, description, steps: steps.map(({ _k, ...s }) => s) };
-      const r = await sendJson<{ id: string }>("/api/automations", body);
+      const body = { name, description, access, steps: steps.map(({ _k, ...s }) => s) };
+      const r = initial?.id ? await sendJson<{ id: string }>("/api/automations", { id: initial.id, ...body }, "PUT") : await sendJson<{ id: string }>("/api/automations", body);
       onSaved(r.id);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); }
     finally { setSaving(false); }
   }
 
   return (
-    <Modal onClose={onClose} label="Build an automation" className="wide-modal">
-      <ModalHead eyebrow="Automation builder" icon={<Workflow size={13} />} title="Build an automation" subtitle="Steps run in order. Use {{input}} for what the person types and {{last}} for the previous step's text." onClose={onClose} />
+    <Modal onClose={onClose} label={initial ? "Edit automation" : "Build an automation"} className="wide-modal">
+      <ModalHead eyebrow="Automation builder" icon={<Workflow size={13} />} title={initial ? `Edit "${initial.name}"` : "Build an automation"} subtitle="Steps run in order. Use {{input}} for what the person types and {{last}} for the previous step's text." onClose={onClose} />
       <InlineError message={error} />
       <label className="field-label" htmlFor="auto-name">Name</label>
       <input id="auto-name" className="form-input" value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder="e.g. Weekly pilot status to Slack" />
       <label className="field-label" htmlFor="auto-desc">Description (optional)</label>
       <input id="auto-desc" className="form-input" value={description} maxLength={240} onChange={e => setDescription(e.target.value)} placeholder="What does it do?" />
+      <label className="field-label" htmlFor="auto-access">Who can use it</label>
+      <select id="auto-access" className="form-input" value={access} onChange={e => setAccess(e.target.value as typeof access)}>
+        {(Object.keys(ACCESS_LABEL) as (keyof typeof ACCESS_LABEL)[]).map(k => <option key={k} value={k}>{ACCESS_LABEL[k]}</option>)}
+      </select>
       <div className="field-label">Steps</div>
       <ol className="builder-steps">
         {steps.map((s, i) => {
@@ -217,7 +241,23 @@ function Builder({ onClose, onSaved }: { onClose: () => void; onSaved: (key: str
                 <button className="icon-btn" aria-label="Move step down" onClick={() => move(i, 1)} disabled={i === steps.length - 1}><ArrowDown size={15} /></button>
                 <button className="icon-btn danger-hover" aria-label="Remove step" onClick={() => setSteps(x => x.filter((_, j) => j !== i))}><Trash2 size={15} /></button></div>
               {s.type === "retrieve" && <p className="muted-note">Searches the Knowledge hub using the person&apos;s input. Only documents their role may open are used.</p>}
-              {s.type === "ai" && <textarea className="form-textarea" rows={3} aria-label="Instruction for the AI" value={s.instruction} onChange={e => set(i, { instruction: e.target.value })} placeholder="Tell the AI what to write, e.g. Summarize in 5 bullets for the team." />}
+              {s.type === "ai" && (<>
+                <textarea className="form-textarea" rows={3} aria-label="Instruction for the AI" value={s.instruction} onChange={e => set(i, { instruction: e.target.value })} placeholder="Tell the AI what to write, e.g. Summarize in 5 bullets for the team." />
+                <div className="builder-row"><label className="field-label slim" htmlFor={`retry-${s._k}`}>If the AI is busy, retry</label>
+                  <select id={`retry-${s._k}`} className="form-input" value={s.retries || 0} onChange={e => set(i, { retries: Number(e.target.value) } as Partial<StepDef>)}>
+                    {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? "Do not retry" : `Up to ${n} more time${n === 1 ? "" : "s"}`}</option>)}</select></div></>)}
+              {s.type === "condition" && (<>
+                <div className="builder-row">
+                  <select className="form-input" aria-label="What to check" value={s.field} onChange={e => set(i, { field: e.target.value } as Partial<StepDef>)}>
+                    <option value="input">The person&apos;s input</option><option value="last">The previous step&apos;s text</option></select>
+                  <select className="form-input" aria-label="Condition" value={s.operator} onChange={e => set(i, { operator: e.target.value } as Partial<StepDef>)}>
+                    <option value="contains">contains</option><option value="not_contains">does not contain</option><option value="not_empty">is not empty</option><option value="is_empty">is empty</option></select>
+                </div>
+                {(s.operator === "contains" || s.operator === "not_contains") && <input className="form-input" aria-label="Text to look for" value={s.value || ""} onChange={e => set(i, { value: e.target.value } as Partial<StepDef>)} placeholder="Text to look for, e.g. urgent" />}
+                <div className="builder-row"><label className="field-label slim" htmlFor={`other-${s._k}`}>If it is not true</label>
+                  <select id={`other-${s._k}`} className="form-input" value={s.otherwise === "stop" ? "stop" : `skip${s.skip || 1}`} onChange={e => e.target.value === "stop" ? set(i, { otherwise: "stop" } as Partial<StepDef>) : set(i, { otherwise: "skip", skip: Number(e.target.value.slice(4)) } as Partial<StepDef>)}>
+                    <option value="stop">Stop the workflow here</option>{[1, 2, 3, 4].map(n => <option key={n} value={`skip${n}`}>Skip the next {n} step{n === 1 ? "" : "s"}</option>)}</select></div>
+                <p className="muted-note">Branching: when the condition is true the workflow carries on to the next step.</p></>)}
               {s.type === "approval" && <input className="form-input" aria-label="What the approver should check" value={s.message} onChange={e => set(i, { message: e.target.value })} placeholder="What should the approver check?" />}
               {s.type === "action" && (<>
                 {!connectors.length && <p className="muted-note">No connectors available.</p>}
@@ -243,9 +283,12 @@ function Builder({ onClose, onSaved }: { onClose: () => void; onSaved: (key: str
       </ol>
       <div className="builder-add">
         <span>Add a step:</span>
-        {(["retrieve", "ai", "approval", "action"] as const).map(t => <button key={t} className="secondary-btn small" onClick={() => add(t)} disabled={steps.length >= 8}><Plus size={13} /> {TYPE_LABEL[t]}</button>)}
+        {(["retrieve", "ai", "condition", "approval", "action"] as const).map(t => <button key={t} className="secondary-btn small" onClick={() => add(t)} disabled={steps.length >= 12}><Plus size={13} /> {TYPE_LABEL[t]}</button>)}
       </div>
-      <div className="modal-actions"><button className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={saving || name.trim().length < 2} onClick={save}>{saving ? "Saving…" : "Save automation"}</button></div>
+      {initial && versions.length > 0 && (
+        <details className="version-list"><summary>Version history ({versions.length} earlier)</summary>
+          <ul>{versions.map(v => <li key={v.version}><span>v{v.version} · {v.name} · {prettyDateTime(v.createdAt)}{v.savedBy ? ` · ${v.savedBy}` : ""}</span><button className="text-btn" onClick={() => restore(v.version)}><RotateCcw size={13} /> Restore</button></li>)}</ul></details>)}
+      <div className="modal-actions"><button className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" disabled={saving || name.trim().length < 2} onClick={save}>{saving ? "Saving…" : initial ? "Save new version" : "Save automation"}</button></div>
     </Modal>
   );
 }

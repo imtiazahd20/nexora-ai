@@ -20,7 +20,7 @@ export const GET = guarded("read", async (_request: NextRequest, ctx) => {
     `SELECT id, workflow_key as workflowKey, workflow_name as workflowName, status, input, output, sources, steps, duration_ms as durationMs, created_at as createdAt
        FROM workflow_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 30`
   ).all(ctx.workspaceId)) as Record<string, unknown>[]).map(r => ({ ...r, sources: parseJsonArray(r.sources), steps: parseJsonArray(r.steps) }));
-  return NextResponse.json({ templates: (await listTemplates(ctx.workspaceId)), runs });
+  return NextResponse.json({ templates: (await listTemplates(ctx.workspaceId, ctx.role)), runs });
 });
 
 export const POST = guarded("run", async (request: NextRequest, ctx) => {

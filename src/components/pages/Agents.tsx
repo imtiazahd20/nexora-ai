@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, Bot, Building2, Clock, Library, Loader2, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
+import { ArrowUpRight, Bot, Share2, Building2, Clock, Library, Loader2, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
 import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
 import type { Agent, AgentRun } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, PageIntro, SourceList } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import { ShareModal } from "@/components/pages/Share";
 
 type Pack = { id: string; name: string; description: string; agents: { name: string; description: string; installed: boolean }[] };
-export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean };
+export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin" };
+const ACCESS_LABEL = { viewer: "Everyone", editor: "Editors and admins", admin: "Admins only" } as const;
 
 const TEMPLATES: (AgentDraft & { icon: typeof Search })[] = [
   { icon: Search, name: "Research analyst", description: "Turns questions into structured research briefs.", useKnowledge: true, instructions: "Research the task using available company knowledge. Separate facts, assumptions and recommendations. Provide a concise executive summary and cite source filenames." },
@@ -22,6 +24,7 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
   const [error, setError] = useState("");
   const [packs, setPacks] = useState<Pack[] | null>(null);
   const [installing, setInstalling] = useState("");
+  const [sharing, setSharing] = useState<Agent | null>(null);
 
   async function openPacks() {
     try { setPacks(await api<Pack[]>("/api/agents/packs")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the packs."); }
@@ -64,11 +67,13 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
             <div className="agent-tags">
               <span className={agent.useKnowledge ? "tag-on" : "tag-off"}><Library size={11} /> {agent.useKnowledge ? "Uses knowledge" : "No knowledge"}</span>
               <span><Clock size={11} /> {agent.runs || 0} run{agent.runs === 1 ? "" : "s"}</span>
+              {agent.access && agent.access !== "viewer" && <span><ShieldCheck size={11} /> {ACCESS_LABEL[agent.access]}</span>}
             </div>
             <div className="agent-card-meta">
               <span><span className="live-dot" /> Ready to run</span>
               <button className="text-btn" onClick={() => setRunning(agent)}>Open agent <ArrowUpRight size={14} /></button>
             </div>
+            {ctx.can("write") && <button className="text-btn agent-share" onClick={() => setSharing(agent)}><Share2 size={13} /> Share with another workspace</button>}
             <button className="agent-delete" onClick={() => del(agent)}><Trash2 size={14} /> Delete</button>
           </div>
         ))}
@@ -90,6 +95,7 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
         ))}
       </div>
       {running && <AgentRunner agent={running} ctx={ctx} onClose={() => setRunning(null)} />}
+      {sharing && <ShareModal kind="agent" id={sharing.id} name={sharing.name} ctx={ctx} onClose={() => setSharing(null)} />}
       {packs && (
         <Modal onClose={() => setPacks(null)} label="Department agent packs" className="wide-modal">
           <ModalHead eyebrow="Ready-made agents" icon={<Building2 size={13} />} title="Department packs" subtitle="Install a set of specialists for a team. You can edit or delete them afterwards." onClose={() => setPacks(null)} />
@@ -139,6 +145,10 @@ export function AgentEditor({ draft, ctx, onClose }: { draft: AgentDraft; ctx: A
       <input id="agent-desc" className="form-input" maxLength={240} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="What does this agent help with?" />
       <label className="field-label" htmlFor="agent-instr">Instructions <span className="char-count">{form.instructions.length}/6000</span></label>
       <textarea id="agent-instr" className="form-textarea" rows={7} maxLength={6000} value={form.instructions} onChange={e => setForm({ ...form, instructions: e.target.value })} placeholder="Define the agent's role, responsibilities, tone and boundaries…" />
+      <label className="field-label" htmlFor="agent-access">Who can use it</label>
+      <select id="agent-access" className="form-input" value={form.access || "viewer"} onChange={e => setForm({ ...form, access: e.target.value as AgentDraft["access"] })}>
+        {(Object.keys(ACCESS_LABEL) as (keyof typeof ACCESS_LABEL)[]).map(k => <option key={k} value={k}>{ACCESS_LABEL[k]}</option>)}
+      </select>
       <label className="toggle-row">
         <input type="checkbox" checked={form.useKnowledge} onChange={e => setForm({ ...form, useKnowledge: e.target.checked })} />
         <span><strong>Use Knowledge hub</strong><small>Let this agent search your uploaded documents and cite them.</small></span>

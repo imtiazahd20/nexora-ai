@@ -302,3 +302,47 @@ describe("feedback reply threads", () => {
     expect(await fb.createReply({ workspaceId: "ws-b", userId: "u-b", userName: "Bea", feedbackId: id, body: "cross-workspace" })).toBeNull();
   });
 });
+
+describe("batch 2: workflow conditions, access, usage analytics", () => {
+  it("evaluates conditions on the input and on the previous step", async () => {
+    const wf = await import("@/lib/server/workflows");
+    const c = (operator: "contains" | "not_contains" | "is_empty" | "not_empty", value = "", field: "input" | "last" = "input") => ({ type: "condition" as const, field, operator, value, otherwise: "stop" as const });
+    expect(wf.checkCondition(c("contains", "URGENT"), { input: "this is urgent", last: "" })).toBe(true);
+    expect(wf.checkCondition(c("not_contains", "urgent"), { input: "this is urgent", last: "" })).toBe(false);
+    expect(wf.checkCondition(c("not_empty", "", "last"), { input: "x", last: "  " })).toBe(false);
+    expect(wf.checkCondition(c("is_empty", "", "last"), { input: "x", last: "" })).toBe(true);
+  });
+
+  it("skips the next steps (or stops) when a condition is not met, and hides role-limited automations", async () => {
+    const wf = await import("@/lib/server/workflows");
+    const steps = JSON.stringify([
+      { type: "condition", field: "input", operator: "contains", value: "urgent", otherwise: "skip", skip: 1 },
+      { type: "ai", instruction: "Never reached because the condition is false" },
+      { type: "retrieve" }
+    ]);
+    const now = new Date().toISOString();
+    await m.db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, access, created_at, updated_at) VALUES ('b2-auto-1', 'ws-a', 'Urgent only', '', ?, 'viewer', ?, ?)").run(steps, now, now);
+    const run = await wf.runWorkflow({ workspaceId: "ws-a", role: "admin", userId: "u-admin", userName: "Ada Admin" }, "b2-auto-1", "just a normal note");
+    expect(run.status).toBe("completed");
+    expect(run.steps.map(s => s.status)).toEqual(["completed", "skipped", "completed"]);
+    await m.db.prepare("INSERT INTO automations (id, workspace_id, name, description, steps, access, created_at, updated_at) VALUES ('b2-auto-2', 'ws-a', 'Admins only', '', ?, 'admin', ?, ?)").run(JSON.stringify([{ type: "retrieve" }]), now, now);
+    expect((await wf.listTemplates("ws-a", "viewer")).some(t => t.key === "b2-auto-2")).toBe(false);
+    expect((await wf.listTemplates("ws-a", "admin")).some(t => t.key === "b2-auto-2")).toBe(true);
+    await expect(wf.runWorkflow({ workspaceId: "ws-a", role: "viewer", userId: "u-view", userName: "Vic" }, "b2-auto-2", "hello")).rejects.toThrow(/higher role/);
+  });
+
+  it("records AI usage per workspace and reports totals, cost and performance", async () => {
+    const u = await import("@/lib/server/usage");
+    await u.recordUsage({ workspaceId: "ws-a", userId: "u-admin", feature: "chat" }, "gemini-test", 1000, 500, false);
+    await u.recordUsage({ workspaceId: "ws-a", userId: "u-admin", feature: "workflow" }, "gemini-test", 200, 100, true);
+    await u.recordUsage({ workspaceId: "ws-b", userId: "u-b", feature: "chat" }, "gemini-test", 9999, 9999, false);
+    const a = await u.analytics("ws-a", 30);
+    expect(a.totals.calls).toBe(2);
+    expect(a.totals.tokens).toBe(1800);
+    expect(a.totals.estCost).toBeGreaterThan(0);
+    expect(a.byFeature.map(f => f.key).sort()).toEqual(["chat", "workflow"]);
+    expect(a.workflows.total).toBeGreaterThanOrEqual(1);
+    expect((await u.analytics("ws-c", 30)).totals.calls).toBe(0);
+    expect(u.estimateTokens("12345678")).toBe(2);
+  });
+});

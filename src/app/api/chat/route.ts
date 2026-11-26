@@ -91,7 +91,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
 
   let model;
   const settings = await getSettings(workspaceId);
-  try { model = getModel(settings.model); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
+  try { model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "chat" }); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
   let conversationId = input.conversationId;
   if (conversationId && !(await db.prepare("SELECT 1 FROM conversations WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)").get(conversationId, workspaceId, ctx.userId))) {

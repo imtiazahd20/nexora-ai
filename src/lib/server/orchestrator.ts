@@ -2,6 +2,7 @@ import { getSettings } from "@/lib/server/settings";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
+import { canSeeDocument } from "@/lib/permissions";
 import { brandVoiceBlock, buildMessages, getModel, SECURITY_RULES, type ChatModel } from "@/lib/server/ai";
 import { retriever, uniqueSources, type Source } from "@/lib/server/retrieval";
 import { createApproval } from "@/lib/server/approvals-store";
@@ -65,11 +66,12 @@ export type TeamEvent =
   | { type: "final"; run: TeamRun };
 
 export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamEvent) => void, agentIds?: string[]): Promise<TeamRun> {
-  const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as AgentRow[];
-  const agents = agentIds?.length ? all.filter(a => agentIds.includes(a.id)) : all;
+  const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge, access FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as (AgentRow & { access: string })[];
+  const allowed = all.filter(a => canSeeDocument(ctx.role, a.access || "viewer"));
+  const agents = agentIds?.length ? allowed.filter(a => agentIds.includes(a.id)) : allowed;
   if (!agents.length) throw new HttpError("Create at least one agent in the Agent studio first.", 409);
   const settings = await getSettings(ctx.workspaceId);
-  const model: ChatModel = getModel(settings.model);
+  const model: ChatModel = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "team" });
   const started = Date.now();
   const id = randomUUID();
 

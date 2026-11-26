@@ -7,6 +7,7 @@ import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
 import { getSettings } from "@/lib/server/settings";
 import { jsonError, readJson } from "@/lib/server/http";
+import { canSeeDocument } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 export const maxDuration = 60; // seconds; applies to online hosting
@@ -27,16 +28,16 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   const parsed = await readJson(request, runSchema);
   if (!parsed.ok) return parsed.response;
   const { agentId, task } = parsed.data;
-  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge FROM agents WHERE id = ? AND workspace_id = ?")
-    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number } | undefined;
-  if (!agent) return jsonError("Agent not found.", 404);
+  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge, access FROM agents WHERE id = ? AND workspace_id = ?")
+    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number; access: string } | undefined;
+  if (!agent || !canSeeDocument(ctx.role, agent.access || "viewer")) return jsonError("Agent not found.", 404);
 
   const useKnowledge = Boolean(agent.useKnowledge);
   const context = useKnowledge ? await retriever.search({ workspaceId, role: ctx.role, query: task }) : [];
   const sources = uniqueSources(context);
   try {
     const settings = await getSettings(workspaceId);
-    const model = getModel(settings.model);
+    const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" });
     const output = await model.complete(buildMessages({
       system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.`,
       prompt: task, context, useKnowledge, brandVoice: settings.brandVoice

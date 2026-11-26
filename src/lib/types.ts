@@ -6,7 +6,7 @@ export type DocumentSummary = {
 };
 
 export type Agent = {
-  id: string; name: string; description: string; instructions: string; useKnowledge: boolean;
+  id: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin";
   createdAt?: string; updatedAt?: string; runs?: number;
 };
 
@@ -17,15 +17,16 @@ export type Conversation = { id: string; title: string; updatedAt: string; messa
 
 export type StepDef =
   | { type: "retrieve"; name?: string }
-  | { type: "ai"; name?: string; instruction: string }
+  | { type: "ai"; name?: string; instruction: string; retries?: number }
+  | { type: "condition"; name?: string; field: "input" | "last"; operator: "contains" | "not_contains" | "is_empty" | "not_empty"; value?: string; otherwise: "skip" | "stop"; skip?: number }
   | { type: "approval"; name?: string; message: string }
   | { type: "action"; name?: string; connector: string; action: string; params: Record<string, string> };
 
 export type WorkflowTemplate = {
-  id?: string; key: string; name: string; description: string; placeholder: string; icon: string; steps: StepDef[]; builtin: boolean;
+  id?: string; key: string; name: string; description: string; placeholder: string; icon: string; steps: StepDef[]; builtin: boolean; version?: number; access?: "viewer" | "editor" | "admin";
 };
 export type StepStatus = "pending" | "running" | "completed" | "failed" | "waiting" | "skipped";
-export type WorkflowStep = { name: string; type: StepDef["type"]; status: StepStatus; durationMs: number; detail?: string };
+export type WorkflowStep = { name: string; type: StepDef["type"]; status: StepStatus; durationMs: number; detail?: string; output?: string; attempts?: number };
 export type RunStatus = "running" | "waiting_approval" | "completed" | "failed" | "rejected";
 export type WorkflowRun = {
   id: string; workflowKey: string | null; workflowName: string; status: RunStatus | string; input: string; output: string;
