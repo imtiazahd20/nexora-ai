@@ -9,7 +9,7 @@ import type { AppContext } from "@/components/App";
 import { ShareModal } from "@/components/pages/Share";
 
 type Pack = { id: string; name: string; description: string; agents: { name: string; description: string; installed: boolean }[] };
-export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin" };
+export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired" };
 const ACCESS_LABEL = { viewer: "Everyone", editor: "Editors and admins", admin: "Admins only" } as const;
 
 const TEMPLATES: (AgentDraft & { icon: typeof Search })[] = [
@@ -67,6 +67,7 @@ export default function Agents({ ctx }: { ctx: AppContext }) {
             <div className="agent-tags">
               <span className={agent.useKnowledge ? "tag-on" : "tag-off"}><Library size={11} /> {agent.useKnowledge ? "Uses knowledge" : "No knowledge"}</span>
               <span><Clock size={11} /> {agent.runs || 0} run{agent.runs === 1 ? "" : "s"}</span>
+              {agent.status && agent.status !== "active" && <span className="status-planned">{agent.status}</span>}
               {agent.access && agent.access !== "viewer" && <span><ShieldCheck size={11} /> {ACCESS_LABEL[agent.access]}</span>}
             </div>
             <div className="agent-card-meta">
@@ -148,6 +149,12 @@ export function AgentEditor({ draft, ctx, onClose }: { draft: AgentDraft; ctx: A
       <label className="field-label" htmlFor="agent-access">Who can use it</label>
       <select id="agent-access" className="form-input" value={form.access || "viewer"} onChange={e => setForm({ ...form, access: e.target.value as AgentDraft["access"] })}>
         {(Object.keys(ACCESS_LABEL) as (keyof typeof ACCESS_LABEL)[]).map(k => <option key={k} value={k}>{ACCESS_LABEL[k]}</option>)}
+      </select>
+      <label className="field-label" htmlFor="agent-status">Status</label>
+      <select id="agent-status" className="form-input" value={form.status || "active"} onChange={e => setForm({ ...form, status: e.target.value as AgentDraft["status"] })}>
+        <option value="draft">Draft: only editors and admins can see and test it</option>
+        <option value="active">Active: available to the people allowed above</option>
+        <option value="retired">Retired: kept for history, cannot be run</option>
       </select>
       <label className="toggle-row">
         <input type="checkbox" checked={form.useKnowledge} onChange={e => setForm({ ...form, useKnowledge: e.target.checked })} />

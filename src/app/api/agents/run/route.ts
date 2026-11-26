@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dlpGate } from "@/lib/server/guardrails";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
@@ -28,19 +29,21 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   const parsed = await readJson(request, runSchema);
   if (!parsed.ok) return parsed.response;
   const { agentId, task } = parsed.data;
-  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge, access FROM agents WHERE id = ? AND workspace_id = ?")
-    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number; access: string } | undefined;
+  const agent = (await db.prepare("SELECT name, instructions, use_knowledge as useKnowledge, access, status FROM agents WHERE id = ? AND workspace_id = ?")
+    .get(agentId, workspaceId)) as { name: string; instructions: string; useKnowledge: number; access: string; status: string } | undefined;
   if (!agent || !canSeeDocument(ctx.role, agent.access || "viewer")) return jsonError("Agent not found.", 404);
+  if (agent.status === "retired") return jsonError("This agent has been retired. An editor can reactivate it in the Agent studio.", 409);
 
+  await dlpGate(ctx, (await getSettings(workspaceId)).dlpMode, [task], "your task");
   const useKnowledge = Boolean(agent.useKnowledge);
   const context = useKnowledge ? await retriever.search({ workspaceId, role: ctx.role, query: task }) : [];
   const sources = uniqueSources(context);
   try {
     const settings = await getSettings(workspaceId);
-    const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" });
+    const model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "agent" }, settings.terms);
     const output = await model.complete(buildMessages({
       system: `You are the "${agent.name}" agent in NEXORA. Follow this agent brief:\n${agent.instructions}\n\nFormat your answer in Markdown.`,
-      prompt: task, context, useKnowledge, brandVoice: settings.brandVoice
+      prompt: task, context, useKnowledge, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms
     }));
     const run = { id: randomUUID(), task, output, status: "completed", sources, createdAt: new Date().toISOString() };
     (await db.prepare("INSERT INTO agent_runs (id, agent_id, workspace_id, task, output, status, sources, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")

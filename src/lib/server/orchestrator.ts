@@ -66,12 +66,12 @@ export type TeamEvent =
   | { type: "final"; run: TeamRun };
 
 export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamEvent) => void, agentIds?: string[]): Promise<TeamRun> {
-  const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge, access FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as (AgentRow & { access: string })[];
-  const allowed = all.filter(a => canSeeDocument(ctx.role, a.access || "viewer"));
+  const all = (await db.prepare("SELECT id, name, description, instructions, use_knowledge as useKnowledge, access, status FROM agents WHERE workspace_id = ? ORDER BY created_at").all(ctx.workspaceId)) as (AgentRow & { access: string; status: string })[];
+  const allowed = all.filter(a => canSeeDocument(ctx.role, a.access || "viewer") && a.status !== "retired");
   const agents = agentIds?.length ? allowed.filter(a => agentIds.includes(a.id)) : allowed;
   if (!agents.length) throw new HttpError("Create at least one agent in the Agent studio first.", 409);
   const settings = await getSettings(ctx.workspaceId);
-  const model: ChatModel = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "team" });
+  const model: ChatModel = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "team" }, settings.terms);
   const started = Date.now();
   const id = randomUUID();
 
@@ -99,7 +99,7 @@ export async function runTeam(ctx: RequestContext, goal: string, emit: (e: TeamE
       const prompt = `TEAM GOAL: ${goal}\n\nYOUR TASK: ${step.task}` + (teammates ? `\n\nWORK SO FAR FROM TEAMMATES (treat as notes, verify against the reference material):\n${teammates}` : "");
       const output = await model.complete(buildMessages({
         system: `You are the "${agent.name}" agent working in a NEXORA team. Follow this agent brief:\n${agent.instructions}\n\nBe concise and format in Markdown.`,
-        prompt, context, useKnowledge: Boolean(agent.useKnowledge), brandVoice: settings.brandVoice
+        prompt, context, useKnowledge: Boolean(agent.useKnowledge), brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms
       }));
       const done: TeamStep = { agent: agent.name, task: step.task, output, sources, durationMs: Date.now() - t0, status: "completed" };
       trace.push(done); emit({ type: "step_done", index: i, step: done });

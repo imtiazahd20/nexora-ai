@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dlpGate } from "@/lib/server/guardrails";
+import { HttpError } from "@/lib/server/http";
+import { getSettings } from "@/lib/server/settings";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "@/lib/server/config";
@@ -58,6 +61,7 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
     const { mimeType } = validateUpload(file.name, file.size);
     const buffer = Buffer.from(await file.arrayBuffer());
     const content = await extractText(file.name, buffer);
+    await dlpGate(ctx, (await getSettings(workspaceId)).dlpMode, [content], `the file "${file.name}"`);
     const chunks = chunkText(content);
     const id = randomUUID();
     const createdAt = new Date().toISOString();
@@ -74,6 +78,7 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
     return NextResponse.json({ id, name: file.name, size: file.size, chunks: chunks.length, createdAt }, { status: 201 });
   } catch (error) {
     if (error instanceof IngestError) return jsonError(error.message, 400);
+    if (error instanceof HttpError) return jsonError(error.message, error.status);
     console.error("[documents] upload failed", error);
     return jsonError("Upload failed. Please try again.", 500);
   }

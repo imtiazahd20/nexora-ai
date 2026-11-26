@@ -27,7 +27,7 @@ const PHASES: Phase[] = [
       D("Department agent packs: HR, Sales, Marketing, Finance, Legal, Customer Support, IT Helpdesk, Procurement (one-click install)"),
       D("Model picker: an admin chooses the workspace model; automatic backup when busy"), N("Routing by task, cost or speed; Claude and open-source models", "Product guide, Onyx"),
       N("Agent tracing, testing and performance monitoring", "IBM watsonx, CrewAI"),
-      D("Brand voice and content rules that every answer follows"), N("Approved templates and content guardrails such as blocked terms", "WRITER")] },
+      D("Brand voice and content rules that every answer follows"), D("Approved templates and content guardrails such as blocked terms")] },
   { n: 4, title: "Enterprise integrations and automation", status: "Prototype", tone: "prototype", text: "Connect business applications, keep their knowledge in sync and automate real work.",
     items: [
       D("Slack, Jira, Google Workspace, Microsoft 365, Salesforce, SAP: sandbox drivers with sample data"), D("Sync into knowledge with per-item access levels"),
@@ -47,13 +47,13 @@ const PHASES: Phase[] = [
       D("Usage and cost analytics: tokens per feature, model and person, what the use would cost on a paid plan, workflow completion, agent performance"),
       D("Share agents and workflows: choose who can use them (everyone, editors, admins) and send a copy to another workspace"),
       N("Share knowledge folders across teams and per-team workspaces inside one company", "Product guide"),
-      N("Agent lifecycle management and data-loss prevention controls", "Gemini Enterprise"),
+      D("Agent lifecycle management and data-loss prevention controls"),
       N("Subscription tiers: Basic, Professional, Enterprise, with usage limits", "Product guide"),
       N("Self-hosting package (Docker) for companies that run it themselves", "Onyx")] },
   { n: 6, title: "Differentiators", status: "Planned", tone: "next", text: "What would make NEXORA stand out from other enterprise AI platforms.",
     items: [
       N("Company Memory: a lasting layer of projects, decisions, customers and processes", "Product guide"),
-      N("Plain-English automation: describe a task, NEXORA drafts the workflow and the permissions it needs", "Product guide"),
+      D("Plain-English automation: describe a task, NEXORA drafts the workflow steps for you to review"),
       N("Process automation (RPA-style robots) and process mining", "UiPath"),
       N("Industry packs, for example telecom and network operations", "Ericsson NetCloud Assistant"),
       N("Private or on-premise deployment with private AI models", "Ericsson, Onyx")] }

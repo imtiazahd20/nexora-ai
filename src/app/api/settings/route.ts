@@ -17,12 +17,15 @@ export const GET = guarded("read", async (_request: NextRequest, ctx) => {
 export const PUT = guarded("manage", async (request: NextRequest, ctx) => {
   const parsed = await readJson(request, z.object({
     model: z.string().trim().max(120).optional().default(""),
-    brandVoice: z.string().trim().max(1500, "Brand voice must be 1,500 characters or fewer.").optional().default("")
+    brandVoice: z.string().trim().max(1500, "Brand voice must be 1,500 characters or fewer.").optional().default(""),
+    blockedTerms: z.string().trim().max(2000, "Blocked terms must be 2,000 characters or fewer.").optional().default(""),
+    dlpMode: z.enum(["off", "warn", "block"]).optional().default("off"),
+    approvedTemplates: z.string().trim().max(4000, "Approved templates must be 4,000 characters or fewer.").optional().default("")
   }));
   if (!parsed.ok) return parsed.response;
-  const { model, brandVoice } = parsed.data;
+  const { model, brandVoice, blockedTerms, dlpMode, approvedTemplates } = parsed.data;
   if (model && !allowedModels().includes(model)) return jsonError("Choose one of the listed models.");
-  await saveSettings(ctx.workspaceId, { model, brandVoice });
-  await audit(ctx, "settings.updated", "AI settings", `Model: ${model || "default"}; brand voice ${brandVoice ? "set" : "empty"}`);
+  await saveSettings(ctx.workspaceId, { model, brandVoice, blockedTerms, dlpMode, approvedTemplates });
+  await audit(ctx, "settings.updated", "AI settings", `Model: ${model || "default"}; brand voice ${brandVoice ? "set" : "empty"}; blocked terms ${blockedTerms ? "set" : "none"}; data protection ${dlpMode}`);
   return NextResponse.json({ success: true });
 });

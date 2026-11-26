@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dlpGate } from "@/lib/server/guardrails";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
@@ -91,7 +92,8 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
 
   let model;
   const settings = await getSettings(workspaceId);
-  try { model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "chat" }); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
+  await dlpGate(ctx, settings.dlpMode, [prompt, ...extra.attachments.map(a => a.text)], "your message");
+  try { model = getModel(settings.model, { workspaceId, userId: ctx.userId, feature: "chat" }, settings.terms); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
 
   let conversationId = input.conversationId;
   if (conversationId && !(await db.prepare("SELECT 1 FROM conversations WHERE id = ? AND workspace_id = ? AND (user_id = ? OR user_id IS NULL)").get(conversationId, workspaceId, ctx.userId))) {
@@ -114,7 +116,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
     .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms });
   const encoder = new TextEncoder();
   const cid = conversationId;
 

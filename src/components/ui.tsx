@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
+import { Chart } from "@/components/Chart";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, Check, Copy, FileText, Library, Sparkles, X } from "lucide-react";
 import type { Source } from "@/lib/types";
@@ -14,7 +15,13 @@ export function Markdown({ children }: { children: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
-          table: ({ node: _node, ...props }) => <div className="md-table"><table {...props} /></div>
+          table: ({ node: _node, ...props }) => <div className="md-table"><table {...props} /></div>,
+          pre: ({ node: _node, children, ...props }) => {
+            const child = Array.isArray(children) ? children[0] : children;
+            const el = child as { props?: { className?: string; children?: unknown } } | undefined;
+            if (el?.props?.className?.includes("language-chart")) return <Chart source={String(el.props.children ?? "").trim()} />;
+            return <pre {...props}>{children}</pre>;
+          }
         }}
       >
         {children}

@@ -148,19 +148,22 @@ function AuditTab({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
-  const [data, setData] = useState<{ model: string; brandVoice: string; models: string[]; defaultModel: string } | null>(null);
+  const [data, setData] = useState<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; models: string[]; defaultModel: string } | null>(null);
+  const [blocked, setBlocked] = useState("");
+  const [dlp, setDlp] = useState("off");
+  const [templates, setTemplates] = useState("");
   const [model, setModel] = useState("");
   const [voice, setVoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ model: string; brandVoice: string; models: string[]; defaultModel: string }>("/api/settings")
-      .then(d => { setData(d); setModel(d.model); setVoice(d.brandVoice); })
+    api<{ model: string; brandVoice: string; blockedTerms: string; dlpMode: string; approvedTemplates: string; models: string[]; defaultModel: string }>("/api/settings")
+      .then(d => { setData(d); setModel(d.model); setVoice(d.brandVoice); setBlocked(d.blockedTerms || ""); setDlp(d.dlpMode || "off"); setTemplates(d.approvedTemplates || ""); })
       .catch(e => setError(e instanceof Error ? e.message : "Could not load settings."));
   }, []);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
-    try { await sendJson("/api/settings", { model, brandVoice: voice }, "PUT"); ctx.notify("AI settings saved."); }
+    try { await sendJson("/api/settings", { model, brandVoice: voice, blockedTerms: blocked, dlpMode: dlp, approvedTemplates: templates }, "PUT"); ctx.notify("AI settings saved."); }
     catch (err) { setError(err instanceof Error ? err.message : "Could not save."); }
     finally { setBusy(false); }
   }
@@ -183,6 +186,27 @@ function AiSettingsTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) 
             <textarea id="ai-voice" className="form-input" disabled={!isAdmin} maxLength={1500} value={voice} onChange={e => setVoice(e.target.value)}
               placeholder={"e.g. Friendly but professional. Use plain English. Say “team members”, not “resources”. Never promise delivery dates. End emails with “Best regards, the Acme team”."} />
             <p className="muted-note">Every answer, draft and report follows these rules. They change tone and wording only and never override security rules.</p>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="ai-blocked">Blocked terms <span className="char-count">{blocked.length}/2000</span></label>
+            <textarea id="ai-blocked" className="form-input" disabled={!isAdmin} maxLength={2000} value={blocked} onChange={e => setBlocked(e.target.value)}
+              placeholder={"One word or phrase per line, e.g.\nProject Falcon\ncompetitor name"} />
+            <p className="muted-note">These are replaced with [removed] in every AI answer, even if the AI tries to write them.</p>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="ai-templates">Approved templates and wording <span className="char-count">{templates.length}/4000</span></label>
+            <textarea id="ai-templates" className="form-input" disabled={!isAdmin} maxLength={4000} value={templates} onChange={e => setTemplates(e.target.value)}
+              placeholder={"e.g. Refund reply: “Thank you for contacting us. We have started your refund and it will arrive in 5–7 days.”"} />
+            <p className="muted-note">The AI uses these wording blocks when a request matches them, instead of inventing its own.</p>
+          </div>
+          <div>
+            <label className="field-label" htmlFor="ai-dlp">Sensitive data protection</label>
+            <select id="ai-dlp" className="form-input" disabled={!isAdmin} value={dlp} onChange={e => setDlp(e.target.value)}>
+              <option value="off">Off</option>
+              <option value="warn">Warn: allow, but record it in the audit log</option>
+              <option value="block">Block: stop messages and uploads that contain it</option>
+            </select>
+            <p className="muted-note">Checks messages, tasks and uploaded files for card numbers, passwords, private keys, API keys and national ID numbers. Nothing sensitive is stored in the log, only what kind was found.</p>
           </div>
           {isAdmin && <div><button className="primary-btn" disabled={busy}>{busy ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Save settings</button></div>}
         </div>

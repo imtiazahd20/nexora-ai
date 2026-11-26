@@ -6,7 +6,7 @@ export type DocumentSummary = {
 };
 
 export type Agent = {
-  id: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin";
+  id: string; name: string; description: string; instructions: string; useKnowledge: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired";
   createdAt?: string; updatedAt?: string; runs?: number;
 };
 

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dlpGate } from "@/lib/server/guardrails";
+import { getSettings } from "@/lib/server/settings";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
 import { friendlyAiError } from "@/lib/server/ai";
@@ -27,6 +29,7 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
   const parsed = await readJson(request, runSchema);
   if (!parsed.ok) return parsed.response;
   try {
+    await dlpGate(ctx, (await getSettings(ctx.workspaceId)).dlpMode, [parsed.data.input], "your input");
     const { failure, ...run } = await runWorkflow(ctx, parsed.data.workflow, parsed.data.input);
     (await audit(ctx, "workflow.run", run.workflowName, `${run.status}`));
     if (failure) {

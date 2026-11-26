@@ -891,3 +891,10 @@ select.form-input { appearance: auto; }
 .version-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 13.5px; }
 .usage-tile.wide { max-width: 260px; }
 .agent-share { margin-top: 6px; align-self: flex-start; }
+
+.chart-box { margin: 12px 0; padding: 12px; border: 2px solid var(--ink, #111); border-radius: 12px; background: var(--paper, #fff); color: inherit; max-width: 620px; }
+.chart-box figcaption { font-weight: 700; margin-bottom: 6px; }
+.chart-box svg { width: 100%; height: auto; display: block; }
+.chart-pending { font-size: 13px; opacity: .7; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; margin-top: 6px; }
+.chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }

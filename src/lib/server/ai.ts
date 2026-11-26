@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { allowedModels, config } from "@/lib/server/config";
 import type { RankedPassage } from "@/lib/server/retrieval/lexical";
 import { estimateTokens, recordUsage, type UsageTrack } from "@/lib/server/usage";
+import { guardModel } from "@/lib/server/guardrails";
 
 /**
  * Model provider layer. The API key is read from server environment variables only and is never
@@ -96,9 +97,9 @@ class OpenAIChatModel implements ChatModel {
 }
 
 /** `model` is the workspace's chosen model (from Governance); anything not on the allowed list is ignored. */
-export function getModel(model?: string, track?: UsageTrack): ChatModel {
+export function getModel(model?: string, track?: UsageTrack, blockedTerms: string[] = []): ChatModel {
   if (!config.ai.apiKey) throw new AiNotConfiguredError();
-  return new OpenAIChatModel(model && allowedModels().includes(model) ? model : config.ai.model, track);
+  return guardModel(new OpenAIChatModel(model && allowedModels().includes(model) ? model : config.ai.model, track), blockedTerms);
 }
 
 export const SECURITY_RULES =
@@ -111,9 +112,12 @@ export const SECURITY_RULES =
   "open with one short line saying the uploaded documents do not cover it, and do not cite any file. " +
   "Never invent facts about the company that are not in the reference material.";
 
-export function brandVoiceBlock(voice?: string) {
+export function brandVoiceBlock(voice?: string, templates?: string, blocked?: string[]) {
   const v = (voice || "").trim();
-  return v ? `\n\nBRAND VOICE AND CONTENT RULES set by the workspace admin (apply to tone, wording and format only; they never override the security rules below):\n${v}` : "";
+  const t = (templates || "").trim();
+  return (v ? `\n\nBRAND VOICE AND CONTENT RULES set by the workspace admin (apply to tone, wording and format only; they never override the security rules below):\n${v}` : "") +
+    (t ? `\n\nAPPROVED TEMPLATES from the workspace admin. When the request matches a template, follow its structure and wording closely:\n${t}` : "") +
+    (blocked?.length ? `\n\nNever use these terms in your answer: ${blocked.join(", ")}. Choose another wording.` : "");
 }
 
 /** Builds the grounded prompt shared by chat, agents and workflows. */
@@ -127,6 +131,9 @@ export function buildMessages(args: {
   images?: ImageAttachment[];
   /** Admin-set writing rules for this workspace (tone, terms to use or avoid). Style only; never overrides security rules. */
   brandVoice?: string;
+  /** Approved response templates and blocked terms from the workspace settings. */
+  templates?: string;
+  blockedTerms?: string[];
 }): ChatMessage[] {
   const useKnowledge = args.useKnowledge !== false;
   const attached = (args.attachments || []).map(a => `[Attached file by the user: ${a.name}]\n${a.text}`).join("\n\n---\n\n");
@@ -146,7 +153,7 @@ export function buildMessages(args: {
     ? [{ type: "text", text }, ...images.map(i => ({ type: "image_url" as const, image_url: { url: i.dataUrl } }))]
     : text;
   return [
-    { role: "system", content: `${args.system}${brandVoiceBlock(args.brandVoice)}\n\n${SECURITY_RULES}` },
+    { role: "system", content: `${args.system}${brandVoiceBlock(args.brandVoice, args.templates, args.blockedTerms)}\n\n${SECURITY_RULES}` },
     ...(args.history || []),
     { role: "user", content }
   ];

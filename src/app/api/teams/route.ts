@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dlpGate } from "@/lib/server/guardrails";
+import { getSettings } from "@/lib/server/settings";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
 import { friendlyAiError, getModel } from "@/lib/server/ai";
@@ -24,6 +26,7 @@ export const POST = guarded("run", async (request: NextRequest, ctx) => {
     agentIds: z.array(z.string()).max(12).optional()
   }));
   if (!parsed.ok) return parsed.response;
+  await dlpGate(ctx, (await getSettings(ctx.workspaceId)).dlpMode, [parsed.data.goal], "your goal");
   try { getModel(); } catch (e) { const f = friendlyAiError(e); return jsonError(f.message, f.status); }
   const encoder = new TextEncoder();
   const stream = new ReadableStream({

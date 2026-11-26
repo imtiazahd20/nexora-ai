@@ -207,6 +207,18 @@ function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; on
     return [...s, step];
   });
 
+  const [plain, setPlain] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  async function draftFromWords() {
+    setDrafting(true); setError("");
+    try {
+      const d = await sendJson<{ name: string; steps: StepDef[] }>("/api/automations/draft", { description: plain });
+      setSteps(d.steps.map(s => ({ ...s, _k: counter++ }) as DraftStep));
+      if (!name.trim() && d.name) setName(d.name);
+      if (!description.trim()) setDescription(plain.slice(0, 240));
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not draft steps."); }
+    finally { setDrafting(false); }
+  }
   async function save() {
     setSaving(true); setError("");
     try {
@@ -221,6 +233,12 @@ function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; on
     <Modal onClose={onClose} label={initial ? "Edit automation" : "Build an automation"} className="wide-modal">
       <ModalHead eyebrow="Automation builder" icon={<Workflow size={13} />} title={initial ? `Edit "${initial.name}"` : "Build an automation"} subtitle="Steps run in order. Use {{input}} for what the person types and {{last}} for the previous step's text." onClose={onClose} />
       <InlineError message={error} />
+      {!initial && (<>
+        <label className="field-label" htmlFor="auto-plain">Describe it in plain words (optional)</label>
+        <textarea id="auto-plain" className="form-textarea" rows={2} maxLength={1500} value={plain} onChange={e => setPlain(e.target.value)} placeholder="e.g. When a customer complaint comes in, check our refund policy, draft a reply, and ask a manager to approve it." />
+        <div style={{ margin: "6px 0 10px" }}><button type="button" className="secondary-btn" disabled={drafting || plain.trim().length < 10} onClick={draftFromWords}>{drafting ? "Drafting…" : "Draft the steps"}</button>
+          <span className="muted-note"> This replaces the steps below. Nothing is saved until you review them and press save.</span></div>
+      </>)}
       <label className="field-label" htmlFor="auto-name">Name</label>
       <input id="auto-name" className="form-input" value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder="e.g. Weekly pilot status to Slack" />
       <label className="field-label" htmlFor="auto-desc">Description (optional)</label>

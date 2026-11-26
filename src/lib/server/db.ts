@@ -426,6 +426,10 @@ async function migrate(driver: Driver) {
   await addColumn(x, "documents", "verified_at", "TEXT");
   await addColumn(x, "documents", "verified_by", "TEXT");
   await addColumn(x, "documents", "review_by", "TEXT");
+  await addColumn(x, "workspace_settings", "blocked_terms", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "workspace_settings", "dlp_mode", "TEXT NOT NULL DEFAULT 'off'");
+  await addColumn(x, "workspace_settings", "approved_templates", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "agents", "status", "TEXT NOT NULL DEFAULT 'active'");
   await addColumn(x, "automations", "version", "INTEGER NOT NULL DEFAULT 1");
   await addColumn(x, "automations", "access", "TEXT NOT NULL DEFAULT 'viewer'");
   await addColumn(x, "agents", "access", "TEXT NOT NULL DEFAULT 'viewer'");

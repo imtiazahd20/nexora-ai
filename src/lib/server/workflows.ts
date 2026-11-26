@@ -156,13 +156,13 @@ async function execute(a: { ctx: RunContext; runId: string; template: WorkflowTe
         }
       } else if (def.type === "ai") {
         const settings = await getSettings(ctx.workspaceId);
-        const model = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "workflow" });
+        const model = getModel(settings.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, feature: "workflow" }, settings.terms);
         const context = state.passages as unknown as RankedPassage[];
         const prompt = state.last ? `${state.input}\n\nOutput of the previous step:\n${state.last}` : state.input;
         const tries = 1 + Math.min(3, Math.max(0, def.retries || 0));
         for (let attempt = 1; ; attempt++) {
           try {
-            state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice }));
+            state.last = await model.complete(buildMessages({ system: `You are NEXORA Workflow Lab. ${def.instruction}`, prompt, context, brandVoice: settings.brandVoice, templates: settings.approvedTemplates, blockedTerms: settings.terms }));
             steps[i].attempts = attempt;
             break;
           } catch (err) {

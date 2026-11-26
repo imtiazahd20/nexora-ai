@@ -228,7 +228,7 @@ describe("document folders", () => {
 describe("batch 1 features", () => {
   it("stores workspace AI settings and only accepts allowed models", async () => {
     const { getSettings, saveSettings } = await import("@/lib/server/settings");
-    await saveSettings("ws-a", { brandVoice: "Be friendly.", model: "not-a-real-model" });
+    await saveSettings("ws-a", { brandVoice: "Be friendly.", model: "not-a-real-model", blockedTerms: "", dlpMode: "off", approvedTemplates: "" });
     expect((await getSettings("ws-a")).model).toBe(""); // unknown model is ignored
     expect((await getSettings("ws-a")).brandVoice).toBe("Be friendly.");
     expect((await getSettings("ws-b")).brandVoice).toBe(""); // other workspace unaffected
@@ -344,5 +344,61 @@ describe("batch 2: workflow conditions, access, usage analytics", () => {
     expect(a.workflows.total).toBeGreaterThanOrEqual(1);
     expect((await u.analytics("ws-c", 30)).totals.calls).toBe(0);
     expect(u.estimateTokens("12345678")).toBe(2);
+  });
+});
+
+describe("batch 3: guardrails, data protection, lifecycle, drafting", () => {
+  it("redacts blocked terms, including ones split across streamed chunks", async () => {
+    const g = await import("@/lib/server/guardrails");
+    const terms = g.parseTerms("Project Falcon\n\n  secret sauce ");
+    expect(terms).toEqual(["Project Falcon", "secret sauce"]);
+    expect(g.redact("About project falcon and SECRET SAUCE.", terms)).toBe("About [removed] and [removed].");
+    const r = g.createRedactor(terms);
+    let out = "";
+    for (const c of ["Hello Proj", "ect Fal", "con is ", "great"]) out += r.push(c);
+    out += r.flush();
+    expect(out).toBe("Hello [removed] is great");
+  });
+  it("detects sensitive data without keeping it, and blocks only in block mode", async () => {
+    const g = await import("@/lib/server/guardrails");
+    const found = g.dlpScan("card 4111 1111 1111 1111 and password=hunter2 and 1234 5678 9012 3456");
+    expect(found.map(f => f.type)).toContain("Payment card number");
+    expect(JSON.stringify(found)).not.toContain("4111");
+    expect(g.dlpScan("order 1234 5678 9012 3456")).toEqual([]); // fails the Luhn check
+    expect(() => g.enforceDlp("block", ["password=hunter2"], "your message")).toThrow();
+    expect(() => g.enforceDlp("warn", ["password=hunter2"], "your message")).not.toThrow();
+    expect(() => g.enforceDlp("off", ["password=hunter2"], "your message")).not.toThrow();
+  });
+  it("round-trips the new workspace settings", async () => {
+    const { getSettings, saveSettings } = await import("@/lib/server/settings");
+    await saveSettings("ws-a", { brandVoice: "", model: "", blockedTerms: "Falcon\nOrion", dlpMode: "block", approvedTemplates: "Refund reply: ..." });
+    const s = await getSettings("ws-a");
+    expect(s.terms).toEqual(["Falcon", "Orion"]);
+    expect(s.dlpMode).toBe("block");
+    expect(s.approvedTemplates).toContain("Refund reply");
+    expect((await getSettings("ws-b")).dlpMode).toBe("off");
+  });
+  it("keeps only valid steps from an AI-drafted automation", async () => {
+    const { parseDraft } = await import("@/lib/server/automation-draft");
+    const ok = parseDraft('Here: {"name":"Complaints","steps":[{"type":"retrieve"},{"type":"ai","instruction":"Draft a reply"},{"type":"action","connector":"slack","action":"x","params":{}},{"type":"approval","message":"Check it"},{"type":"condition","field":"last","operator":"not_empty","otherwise":"stop"}]}');
+    expect("steps" in ok && ok.steps.map(s => s.type)).toEqual(["retrieve", "ai", "approval"]);
+    expect("error" in parseDraft("no json here")).toBe(true);
+  });
+  it("stores agent lifecycle status", async () => {
+    const m = await import("@/lib/server/db");
+    await m.default.prepare("INSERT INTO agents (id, workspace_id, name, description, instructions, icon, use_knowledge, access, status, created_at, updated_at) VALUES ('ag-r','ws-a','R','','x','bot',0,'viewer','retired','t','t')").run();
+    const row = (await m.default.prepare("SELECT status FROM agents WHERE id = 'ag-r'").get()) as { status: string };
+    expect(row.status).toBe("retired");
+  });
+});
+
+describe("chart blocks", () => {
+  it("accepts valid chart JSON and rejects incomplete or mismatched data", async () => {
+    const { parseChart } = await import("@/components/Chart");
+    expect(parseChart('{"type":"bar","labels":["A","B"],"series":[{"name":"x","values":[1,2]}]}')?.type).toBe("bar");
+    expect(parseChart('{"type":"heatmap","rows":["a"],"cols":["b"],"values":[[3]]}')?.type).toBe("heatmap");
+    expect(parseChart('{"type":"bar","labels":["A","B"],"series":[{"values":[1]}]}')).toBeNull();
+    expect(parseChart('{"type":"pie","labels":["A"')).toBeNull();
+    expect(parseChart('{"type":"radar"}')).toBeNull();
   });
 });
