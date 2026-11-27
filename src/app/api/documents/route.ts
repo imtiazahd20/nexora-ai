@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { dlpGate } from "@/lib/server/guardrails";
 import { HttpError } from "@/lib/server/http";
+import { friendlyAiError } from "@/lib/server/ai";
 import { getSettings } from "@/lib/server/settings";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "@/lib/server/config";
 import db from "@/lib/server/db";
-import { extractText, IngestError, removeUpload, saveUpload, validateUpload } from "@/lib/server/ingest";
+import { transcribeAudio } from "@/lib/server/transcribe";
+import { AUDIO_TYPES, extractText, IngestError, removeUpload, saveUpload, validateUpload } from "@/lib/server/ingest";
 import { chunkText } from "@/lib/server/retrieval/chunking";
 import { embedPending } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
@@ -15,6 +17,7 @@ import { ROLES, ROLE_RANK, isRole } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /** SQL fragment: only documents whose `access` level the caller's role may open. */
 function visible(role: string) {
@@ -60,8 +63,11 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
   try {
     const { mimeType } = validateUpload(file.name, file.size);
     const buffer = Buffer.from(await file.arrayBuffer());
-    const content = await extractText(file.name, buffer);
-    await dlpGate(ctx, (await getSettings(workspaceId)).dlpMode, [content], `the file "${file.name}"`);
+    const settings = await getSettings(workspaceId);
+    const content = AUDIO_TYPES[path.extname(file.name).toLowerCase()]
+      ? await transcribeAudio({ name: file.name, buffer, workspaceId, userId: ctx.userId, model: settings.model, blockedTerms: settings.terms })
+      : await extractText(file.name, buffer);
+    await dlpGate(ctx, settings.dlpMode, [content], `the file "${file.name}"`);
     const chunks = chunkText(content);
     const id = randomUUID();
     const createdAt = new Date().toISOString();
@@ -79,6 +85,7 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
   } catch (error) {
     if (error instanceof IngestError) return jsonError(error.message, 400);
     if (error instanceof HttpError) return jsonError(error.message, error.status);
+    if (AUDIO_TYPES[path.extname(file.name).toLowerCase()]) { const f = friendlyAiError(error); return jsonError(f.message, f.status); }
     console.error("[documents] upload failed", error);
     return jsonError("Upload failed. Please try again.", 500);
   }

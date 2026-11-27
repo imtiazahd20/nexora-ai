@@ -18,11 +18,23 @@ export const SUPPORTED_TYPES: Record<string, string> = {
   ".json": "application/json"
 };
 
+export const AUDIO_TYPES: Record<string, { mimeType: string; format: "mp3" | "wav" }> = {
+  ".mp3": { mimeType: "audio/mpeg", format: "mp3" },
+  ".wav": { mimeType: "audio/wav", format: "wav" }
+};
+/** Online hosting limits a request to about 4.5 MB, so recordings are capped just under that. */
+export const MAX_AUDIO_BYTES = 3_500_000;
+
 export class IngestError extends Error {}
 
 export function validateUpload(name: string, size: number) {
   const ext = path.extname(name).toLowerCase();
-  if (!SUPPORTED_TYPES[ext]) throw new IngestError(`"${name}" is not a supported file type. Upload PDF, Word, Excel (.xlsx), TXT, Markdown, CSV or JSON.`);
+  if (AUDIO_TYPES[ext]) {
+    if (size === 0) throw new IngestError(`"${name}" is empty.`);
+    if (size > MAX_AUDIO_BYTES) throw new IngestError(`"${name}" is larger than the 3.5 MB limit for recordings (about 3 to 4 minutes of MP3). Trim it or lower its quality and try again.`);
+    return { ext, mimeType: AUDIO_TYPES[ext].mimeType };
+  }
+  if (!SUPPORTED_TYPES[ext]) throw new IngestError(`"${name}" is not a supported file type. Upload PDF, Word, Excel (.xlsx), TXT, Markdown, CSV, JSON or an MP3/WAV recording.`);
   if (size === 0) throw new IngestError(`"${name}" is empty.`);
   if (size > config.maxUploadBytes) throw new IngestError(`"${name}" is larger than the 12 MB limit.`);
   return { ext, mimeType: SUPPORTED_TYPES[ext] };

@@ -584,4 +584,14 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     expect(content.map(p => p.type)).toEqual(["text", "input_audio"]);
     expect(JSON.stringify(content[0])).toContain("call.wav");
   });
+  it("recordings are accepted for the Knowledge hub only when small MP3/WAV", async () => {
+    const { validateUpload, MAX_AUDIO_BYTES } = await import("@/lib/server/ingest");
+    expect(validateUpload("call.mp3", 1000).mimeType).toBe("audio/mpeg");
+    expect(validateUpload("call.WAV", 1000).mimeType).toBe("audio/wav");
+    expect(() => validateUpload("call.mp3", MAX_AUDIO_BYTES + 1)).toThrow(/3\.5 MB/);
+    expect(() => validateUpload("call.mp3", 0)).toThrow(/empty/);
+    expect(() => validateUpload("movie.mp4", 1000)).toThrow(/not a supported/);
+    const { transcribeAudio } = await import("@/lib/server/transcribe");
+    await expect(transcribeAudio({ name: "notes.txt", buffer: Buffer.from("x"), workspaceId: "ws-a", userId: "u-admin" })).rejects.toThrow(/not an MP3 or WAV/);
+  });
 });

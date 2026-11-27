@@ -18,7 +18,7 @@ const PHASES: Phase[] = [
       D("Hybrid keyword (BM25) + meaning (embeddings) ranking"), D("OpenAI embeddings when a key is set; built-in offline embeddings otherwise"), D("Permission-aware search (document access levels)"),
       N("Vector database (pgvector) for large collections", "Elastic"), D("Search insights for admins: most-asked questions and questions your documents cannot answer"), D("Relevance tuning: thumbs up/down on answers moves well-rated documents up and poorly rated ones down"), N("Trained embeddings and personalization", "Coveo, Elastic"),
       D("Verified knowledge: owners, review dates, “verified” badge and a review-due warning"),
-      D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), D("Audio (MP3, WAV) attachments in chat: the AI listens to them"), N("Video understanding and audio in the Knowledge hub", "Gemini Enterprise"),
+      D("Excel (.xlsx) files in the Knowledge hub and chat attachments"), D("Document folders: put files in folders, filter and move them"), D("Audio (MP3, WAV) attachments in chat: the AI listens to them"), D("Audio recordings (MP3, WAV) in the Knowledge hub: transcribed, summarized and searchable"), N("Video understanding", "Gemini Enterprise"),
       D("Longer-term memory: personal notes the assistant keeps across chats (\"remember that...\")")] },
   { n: 3, title: "Agentic AI ecosystem", status: "Prototype", tone: "prototype", text: "Multi-agent orchestration with human approval, model freedom and governed content.",
     items: [

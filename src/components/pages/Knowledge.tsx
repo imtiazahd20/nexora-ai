@@ -21,11 +21,11 @@ const VIA: Record<Hit["via"], string> = { keyword: "keyword match", meaning: "me
 
 const TYPE_LABELS: Record<string, string> = {
   "application/pdf": "PDF", "text/plain": "Text file", "text/markdown": "Markdown", "text/csv": "CSV spreadsheet",
-  "application/json": "JSON data", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel workbook", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document"
+  "application/json": "JSON data", "audio/mpeg": "Audio recording (transcribed)", "audio/wav": "Audio recording (transcribed)", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel workbook", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document"
 };
 const typeLabel = (name: string, mime: string) => TYPE_LABELS[mime] || (name.toLowerCase().endsWith(".docx") ? "Word document" : name.toLowerCase().endsWith(".xlsx") ? "Excel workbook" : name.toLowerCase().endsWith(".md") ? "Markdown" : "Document");
 
-const ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.json";
+const ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.json,.mp3,.wav";
 
 export default function Knowledge({ ctx }: { ctx: AppContext }) {
   const { docs } = ctx;
@@ -139,7 +139,7 @@ export default function Knowledge({ ctx }: { ctx: AppContext }) {
         <span className="zone-note" aria-hidden="true">drag &amp; drop!</span>
         <div className="upload-icon"><Upload size={24} /></div>
         <strong>Drop files here, or <span>browse</span></strong>
-        <p>PDF, Word, Excel, TXT, Markdown, CSV and JSON · up to 12 MB each (about 4 MB when using the online version)</p>
+        <p>PDF, Word, Excel, TXT, Markdown, CSV and JSON · up to 12 MB each (about 4 MB online) · MP3 or WAV recordings up to 3.5 MB are transcribed and summarized</p>
         {uploading && <small className="loading-note"><Loader2 size={14} className="spin" /> Reading and indexing your files…</small>}
       </div></>)}
       {queue.length > 0 && (

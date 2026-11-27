@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import db from "@/lib/server/db";
 
 /** Who and what an AI call is for, so usage can be reported per workspace and per feature. */
-export type UsageTrack = { workspaceId: string; userId?: string; feature: "chat" | "agent" | "team" | "workflow" };
+export type UsageTrack = { workspaceId: string; userId?: string; feature: "chat" | "agent" | "team" | "workflow" | "ingest" };
 
 /** ~4 characters per token: only used when the provider does not report real token counts. */
 export const estimateTokens = (text: string) => Math.max(1, Math.ceil(text.length / 4));
