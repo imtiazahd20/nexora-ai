@@ -565,4 +565,23 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     const names = AGENT_PACKS.flatMap(p => p.agents.map(a => a.name));
     expect(new Set(names).size).toBe(names.length);
   });
+  it("scheduled sync needs the secret and re-syncs connected tools", async () => {
+    const s = await import("@/lib/server/scheduled-sync");
+    const secret = "a-long-enough-secret-123";
+    expect(s.cronAuthorized(null, secret)).toBe(false);
+    expect(s.cronAuthorized("Bearer wrong-wrong-wrong-wrong", secret)).toBe(false);
+    expect(s.cronAuthorized(`Bearer ${secret}`, "")).toBe(false);
+    expect(s.cronAuthorized(`Bearer short`, "short")).toBe(false);
+    expect(s.cronAuthorized(`Bearer ${secret}`, secret)).toBe(true);
+    await m.connectors.connect(admin, "sap").catch(() => undefined);
+    const res = await s.syncAllConnectors();
+    expect(res.some(r => r.connectorId === "sap" && r.workspaceId === "ws-a" && r.ok)).toBe(true);
+  });
+  it("audio attachments become audio parts for the model", async () => {
+    const { buildMessages } = await import("@/lib/server/ai");
+    const msgs = buildMessages({ system: "s", prompt: "Summarize the recording", context: [], audios: [{ name: "call.wav", data: "AAAA", format: "wav" }] });
+    const content = msgs[msgs.length - 1].content as { type: string }[];
+    expect(content.map(p => p.type)).toEqual(["text", "input_audio"]);
+    expect(JSON.stringify(content[0])).toContain("call.wav");
+  });
 });

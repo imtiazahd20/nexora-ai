@@ -14,7 +14,7 @@ const SUGGESTIONS = [
   "What questions should I ask in a customer discovery call?"
 ];
 
-const ATTACH_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"];
+const ATTACH_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".wav"];
 const MAX_FILES = 4;
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // keeps the request under Vercel's 4.5 MB limit
 

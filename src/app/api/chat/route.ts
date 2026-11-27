@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db, { parseJsonArray } from "@/lib/server/db";
 import path from "node:path";
-import { buildMessages, friendlyAiError, getModel, type ChatMessage, type ImageAttachment, type TextAttachment } from "@/lib/server/ai";
+import { buildMessages, friendlyAiError, getModel, type ChatMessage, type AudioAttachment, type ImageAttachment, type TextAttachment } from "@/lib/server/ai";
 import { extractText, IngestError, validateUpload } from "@/lib/server/ingest";
 import { retriever, uniqueSources } from "@/lib/server/retrieval";
 import { audit, guarded } from "@/lib/server/workspace";
@@ -36,11 +36,14 @@ const MAX_CHARS_PER_FILE = 40_000;
 const MAX_CHARS_TOTAL = 100_000;
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
-async function readAttachments(files: File[]): Promise<{ attachments: TextAttachment[]; images: ImageAttachment[] }> {
+const AUDIO_TYPES: Record<string, "mp3" | "wav"> = { ".mp3": "mp3", ".wav": "wav" };
+
+async function readAttachments(files: File[]): Promise<{ attachments: TextAttachment[]; images: ImageAttachment[]; audios: AudioAttachment[] }> {
   if (files.length > MAX_FILES) throw new IngestError(`Attach at most ${MAX_FILES} files per message.`);
   if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES) throw new IngestError("Attached files are larger than 4 MB in total. Attach fewer or smaller files.");
   const attachments: TextAttachment[] = [];
   const images: ImageAttachment[] = [];
+  const audios: AudioAttachment[] = [];
   let chars = 0;
   for (const file of files) {
     const ext = path.extname(file.name).toLowerCase();
@@ -50,8 +53,13 @@ async function readAttachments(files: File[]): Promise<{ attachments: TextAttach
       images.push({ name: file.name, dataUrl: `data:${IMAGE_TYPES[ext]};base64,${buffer.toString("base64")}` });
       continue;
     }
+    if (AUDIO_TYPES[ext]) {
+      if (!buffer.length) throw new IngestError(`"${file.name}" is empty.`);
+      audios.push({ name: file.name, data: buffer.toString("base64"), format: AUDIO_TYPES[ext] });
+      continue;
+    }
     try { validateUpload(file.name, buffer.length); } catch {
-      throw new IngestError(`"${file.name}" can't be attached. Use a PDF, Word (.docx), CSV, TXT, Markdown, JSON or image (PNG, JPG, WEBP, GIF) file.`);
+      throw new IngestError(`"${file.name}" can't be attached. Use a PDF, Word (.docx), CSV, TXT, Markdown, JSON image (PNG, JPG, WEBP, GIF) or audio (MP3, WAV) file.`);
     }
     let text = await extractText(file.name, buffer);
     if (text.length > MAX_CHARS_PER_FILE) text = text.slice(0, MAX_CHARS_PER_FILE) + "\n[…file shortened…]";
@@ -59,7 +67,7 @@ async function readAttachments(files: File[]): Promise<{ attachments: TextAttach
     if (chars > MAX_CHARS_TOTAL) throw new IngestError("The attached files contain too much text for one question. Attach fewer or shorter files.");
     attachments.push({ name: file.name, text });
   }
-  return { attachments, images };
+  return { attachments, images, audios };
 }
 
 /**
@@ -84,7 +92,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
     input = parsed.data;
   }
   const { prompt } = input;
-  let extra: { attachments: TextAttachment[]; images: ImageAttachment[] } = { attachments: [], images: [] };
+  let extra: { attachments: TextAttachment[]; images: ImageAttachment[]; audios: AudioAttachment[] } = { attachments: [], images: [], audios: [] };
   try { extra = await readAttachments(files); } catch (e) {
     if (e instanceof IngestError) return jsonError(e.message);
     return jsonError("Could not read the attached files.");
@@ -121,7 +129,7 @@ export const POST = guarded("chat", async (request: NextRequest, ctx) => {
   (await db.prepare("INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', ?)")
     .run(randomUUID(), conversationId, prompt + attachedNote, now));
 
-  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, brandVoice: settings.brandVoice, templates: [settings.promptExtras, personal].filter(Boolean).join("\n\n"), blockedTerms: settings.terms });
+  const messages = buildMessages({ system: ASSISTANT_SYSTEM, prompt, context, history, attachments: extra.attachments, images: extra.images, audios: extra.audios, brandVoice: settings.brandVoice, templates: [settings.promptExtras, personal].filter(Boolean).join("\n\n"), blockedTerms: settings.terms });
   const encoder = new TextEncoder();
   const cid = conversationId;
 
