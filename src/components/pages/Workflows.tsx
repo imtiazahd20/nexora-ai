@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowDown, ArrowUp, Check, CircleX, Clock, FileText, GitBranch, Hourglass, Loader2, Plus, RotateCcw, Search, Send,
+  Activity, AlertTriangle, ArrowDown, ArrowUp, Check, CircleX, Clock, FileText, GitBranch, Hourglass, Loader2, CalendarClock, Plus, RotateCcw, Search, Send,
   Settings2, Share2, SkipForward, Sparkles, Trash2, Workflow, Zap
 } from "lucide-react";
 import { api, prettyDateTime, sendJson, ApiError, remove } from "@/lib/client/api";
@@ -26,6 +26,20 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
   const [builder, setBuilder] = useState<WorkflowTemplate | "new" | null>(null);
   const [sharing, setSharing] = useState<WorkflowTemplate | null>(null);
   const canRun = ctx.can("run");
+  type Sched = { id: string; workflowName: string; input: string; createdByName: string; lastRunAt: string | null; lastStatus: string };
+  const [schedules, setSchedules] = useState<Sched[]>([]);
+  const [cronEnabled, setCronEnabled] = useState(false);
+  const loadSchedules = useCallback(async () => {
+    try { const d = await api<{ schedules: Sched[]; cronEnabled: boolean }>("/api/workflows/schedules"); setSchedules(d.schedules); setCronEnabled(d.cronEnabled); } catch { /* shown on next load */ }
+  }, []);
+  async function scheduleDaily() {
+    setError("");
+    try { await sendJson("/api/workflows/schedules", { workflow: selected, input }); ctx.notify("Scheduled to run every day."); await loadSchedules(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not schedule."); }
+  }
+  async function unschedule(id: string) {
+    try { await remove(`/api/workflows/schedules?id=${encodeURIComponent(id)}`); await loadSchedules(); } catch (e) { setError(e instanceof Error ? e.message : "Could not remove."); }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -34,7 +48,7 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
       setCurrent(c => c ? (data.runs.find(r => r.id === c.id) || c) : c);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load workflows."); }
   }, []);
-  useEffect(() => { if (active) load(); }, [active, load]);
+  useEffect(() => { if (active) { load(); loadSchedules(); } }, [active, load, loadSchedules]);
   // While something waits for an approval, keep checking so the page updates after an admin decides.
   const waiting = runs.some(r => r.status === "waiting_approval");
   useEffect(() => {
@@ -102,6 +116,7 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
           <button className="primary-btn run-workflow-btn" disabled={!input.trim() || busy || !canRun} onClick={run}>
             {busy ? <Loader2 size={16} className="spin" /> : <Zap size={16} />} {busy ? "Running workflow…" : "Run workflow"}
           </button>
+          <button className="text-btn" disabled={!input.trim() || !canRun} onClick={scheduleDaily}><CalendarClock size={14} /> Run this every day</button>
           <InlineError message={error} onDismiss={() => setError("")} />
           {error && /API key|not configured/i.test(error) && <button className="text-btn" onClick={ctx.openSetupHelp}>How to connect AI</button>}
         </div>
@@ -125,6 +140,19 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
           )}
         </div>
       </div>
+
+      {schedules.length > 0 && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Daily schedules <span className="count-badge">{schedules.length}</span></h3><p>{cronEnabled ? "These run by themselves once a day. Steps that need approval still wait for an admin." : "Saved, but not running yet: an admin must switch on the daily job (add CRON_SECRET in the hosting settings)."}</p></div><CalendarClock size={17} className="muted-icon" /></div>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Workflow</th><th>Input</th><th>Last run</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>{schedules.map(sc => (
+              <tr key={sc.id}><td><strong>{sc.workflowName}</strong><small>set up by {sc.createdByName}</small></td><td>{sc.input.slice(0, 90)}{sc.input.length > 90 ? "…" : ""}</td>
+                <td>{sc.lastRunAt ? <>{prettyDateTime(sc.lastRunAt)}<small>{sc.lastStatus}</small></> : "Not yet"}</td>
+                <td><button className="icon-btn" aria-label={`Remove schedule for ${sc.workflowName}`} onClick={() => unschedule(sc.id)}><Trash2 size={15} /></button></td></tr>
+            ))}</tbody></table></div>
+        </div>
+      )}
 
       <div className="panel">
         <div className="panel-head"><div><h3>Run history <span className="count-badge">{runs.length}</span></h3><p>Every run is saved with its steps, timings and result — your execution monitor.</p></div><Activity size={17} className="muted-icon" /></div>

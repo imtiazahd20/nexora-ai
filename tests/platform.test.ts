@@ -594,4 +594,22 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     const { transcribeAudio } = await import("@/lib/server/transcribe");
     await expect(transcribeAudio({ name: "notes.txt", buffer: Buffer.from("x"), workspaceId: "ws-a", userId: "u-admin" })).rejects.toThrow(/not an MP3 or WAV/);
   });
+  it("daily workflow schedules: limits, ownership, and running with the creator's current role", async () => {
+    const m = await import("@/lib/server/workflow-schedules");
+    const admin = { workspaceId: "ws-a", userId: "u-admin", userName: "Admin", role: "admin" as const };
+    await expect(m.addSchedule(admin, "no-such-workflow", "x")).rejects.toThrow(/exists/);
+    const made = await m.addSchedule(admin, "actions", "Call notes: Ana will send the report by Friday.");
+    expect((await m.listSchedules("ws-a")).some(x => x.id === made.id)).toBe(true);
+    expect((await m.listSchedules("ws-b")).length).toBe(0);
+    await expect(m.removeSchedule({ workspaceId: "ws-a", userId: "u-vic", role: "viewer" }, made.id)).rejects.toThrow(/Only the person/);
+    await expect(m.removeSchedule({ workspaceId: "ws-b", userId: "u-admin", role: "admin" }, made.id)).rejects.toThrow(/not found/);
+    const res = await m.runDueSchedules();
+    const mine = res.find(r => r.id === made.id);
+    expect(mine).toBeTruthy();
+    expect((await m.listSchedules("ws-a")).find(x => x.id === made.id)?.lastRunAt).toBeTruthy();
+    for (let i = 0; i < m.MAX_SCHEDULES; i++) await m.addSchedule(admin, "actions", "more " + i).catch(() => {});
+    await expect(m.addSchedule(admin, "actions", "one too many")).rejects.toThrow(/at most/);
+    await m.removeSchedule(admin, made.id);
+    expect((await m.listSchedules("ws-a")).some(x => x.id === made.id)).toBe(false);
+  });
 });

@@ -435,6 +435,18 @@ async function migrate(driver: Driver) {
     created_at TEXT NOT NULL,
     decided_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS workflow_schedules (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    workflow_key TEXT NOT NULL,
+    workflow_name TEXT NOT NULL DEFAULT '',
+    input TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_by_name TEXT NOT NULL DEFAULT '',
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS automations (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
