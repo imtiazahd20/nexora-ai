@@ -4,7 +4,7 @@ An enterprise AI workspace MVP built with Next.js, TypeScript, SQLite (local) or
 
 > **Not technical?** Open **[START-HERE.md](START-HERE.md)** — it walks you through launching NEXORA with a double-click.
 
-## What works (v0.4 prototype)
+## What works (v1.0)
 
 - **Sign-in, roles & workspaces** — first run creates the admin; Viewer / Editor / Admin roles are enforced on the server; people can belong to separate workspaces whose data never mixes; audit log of who did what.
 - **AI assistant** — streaming answers grounded in documents the signed-in person may open, with citations, memory and per-user history.
