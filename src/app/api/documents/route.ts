@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { dlpGate } from "@/lib/server/guardrails";
 import { HttpError } from "@/lib/server/http";
 import { friendlyAiError } from "@/lib/server/ai";
@@ -79,7 +79,8 @@ export const POST = guarded("write", async (request: NextRequest, ctx) => {
         await tx.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, ?, ?, ?)").run(`${id}:${idx}`, id, workspaceId, idx, chunks[idx]);
       }
     });
-    void embedPending(workspaceId).catch(e => console.error("[documents] embedding failed", e instanceof Error ? e.message : e));
+    // after() keeps the serverless function alive until indexing finishes; a bare background promise gets frozen mid-transaction and leaves the database locked.
+    after(() => embedPending(workspaceId).catch(e => console.error("[documents] embedding failed", e instanceof Error ? e.message : e)));
     await audit(ctx, "document.uploaded", file.name, access === "viewer" ? "Visible to everyone" : `Restricted to ${access}s`);
     return NextResponse.json({ id, name: file.name, size: file.size, chunks: chunks.length, createdAt }, { status: 201 });
   } catch (error) {
