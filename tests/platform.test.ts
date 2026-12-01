@@ -612,4 +612,16 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     await m.removeSchedule(admin, made.id);
     expect((await m.listSchedules("ws-a")).some(x => x.id === made.id)).toBe(false);
   });
+  it("agent tasks can carry attached files: text is read, images/audio pass through, bad types are refused", async () => {
+    const { readAttachments } = await import("@/lib/server/attachments");
+    const txt = new File(["Budget is 5000 dollars"], "brief.txt", { type: "text/plain" });
+    const png = new File([new Uint8Array([137, 80, 78, 71])], "pic.png", { type: "image/png" });
+    const wav = new File([new Uint8Array([1, 2, 3, 4])], "call.wav", { type: "audio/wav" });
+    const r = await readAttachments([txt, png, wav]);
+    expect(r.attachments[0].text).toContain("5000");
+    expect(r.images[0].dataUrl.startsWith("data:image/png;base64,")).toBe(true);
+    expect(r.audios[0].format).toBe("wav");
+    await expect(readAttachments([new File(["x"], "virus.exe")])).rejects.toThrow(/can't be attached/);
+    await expect(readAttachments(Array.from({ length: 5 }, (_, i) => new File(["x"], `f${i}.txt`)))).rejects.toThrow(/at most 4/);
+  });
 });

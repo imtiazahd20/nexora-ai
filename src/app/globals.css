@@ -904,3 +904,5 @@ select.form-input { appearance: auto; }
 .trace-box ul { margin: 6px 0 0 18px; }
 
 .rate-btns{display:inline-flex;gap:2px;margin-left:6px}.rate-btns .icon-btn.active{color:var(--accent,#2f6f4f);background:rgba(0,0,0,.07)}
+.agent-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
+.agent-attach .field-hint { flex-basis: 100%; opacity: .75; }

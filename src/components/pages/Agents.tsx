@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, Bot, Share2, Building2, Clock, Library, Loader2, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Bot, Share2, Building2, Clock, Library, Loader2, Network, Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { api, prettyDateTime, remove, sendJson } from "@/lib/client/api";
 import type { Agent, AgentRun } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, PageIntro, SourceList } from "@/components/ui";
 import type { AppContext } from "@/components/App";
 import { ShareModal } from "@/components/pages/Share";
+
+const ATTACH_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".txt", ".md", ".markdown", ".csv", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".wav"];
 
 type Pack = { id: string; name: string; description: string; agents: { name: string; description: string; installed: boolean }[] };
 export type AgentDraft = { id?: string; name: string; description: string; instructions: string; useKnowledge: boolean; useTools?: boolean; access?: "viewer" | "editor" | "admin"; status?: "draft" | "active" | "retired" };
@@ -179,6 +181,22 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
   const [error, setError] = useState("");
   const [result, setResult] = useState<AgentRun | null>(null);
   const [history, setHistory] = useState<AgentRun[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    const next = [...files];
+    for (const file of Array.from(list)) {
+      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (!ATTACH_EXTENSIONS.includes(ext)) { ctx.notify(`"${file.name}" can't be attached. Use PDF, Word, Excel, CSV, TXT, Markdown, JSON, an image or an MP3/WAV recording.`); continue; }
+      if (next.length >= 4) { ctx.notify("You can attach up to 4 files per task."); break; }
+      if (next.reduce((n, f) => n + f.size, file.size) > 4 * 1024 * 1024) { ctx.notify("Attached files can be 4 MB in total. Try a smaller file."); continue; }
+      next.push(file);
+    }
+    setFiles(next);
+    if (fileRef.current) fileRef.current.value = "";
+  }
 
   const loadHistory = useCallback(async () => {
     try { setHistory(await api<AgentRun[]>(`/api/agents/run?agentId=${encodeURIComponent(agent.id)}`)); } catch { /* ignore */ }
@@ -189,7 +207,13 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
     if (!task.trim() || busy) return;
     setBusy(true); setError(""); setResult(null);
     try {
-      const r = await sendJson<AgentRun>("/api/agents/run", { agentId: agent.id, task });
+      let r: AgentRun;
+      if (files.length) {
+        const form = new FormData();
+        form.append("agentId", agent.id); form.append("task", task);
+        for (const f of files) form.append("files", f, f.name);
+        r = await api<AgentRun>("/api/agents/run", { method: "POST", body: form });
+      } else r = await sendJson<AgentRun>("/api/agents/run", { agentId: agent.id, task });
       setResult(r); loadHistory(); ctx.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Agent failed."); }
     finally { setBusy(false); }
@@ -202,6 +226,14 @@ function AgentRunner({ agent, ctx, onClose }: { agent: Agent; ctx: AppContext; o
       <textarea id="agent-task" className="form-textarea" rows={4} value={task} maxLength={12000} onChange={e => setTask(e.target.value)}
         onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run(); }}
         placeholder="Describe the task, question or outcome you need…  (⌘/Ctrl + Enter to run)" />
+      <div className="agent-attach">
+        <input ref={fileRef} type="file" multiple hidden accept={`${ATTACH_EXTENSIONS.join(",")},image/*`} onChange={e => addFiles(e.target.files)} />
+        <button type="button" className="text-btn" onClick={() => fileRef.current?.click()} disabled={busy || files.length >= 4}><Paperclip size={14} /> Attach files or supporting documents</button>
+        {files.map((f, i) => (
+          <span key={f.name + i} className="file-chip"><span>{f.name}</span><button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></button></span>
+        ))}
+        <small className="field-hint">Up to 4 files, 4 MB in total (PDF, Word, Excel, CSV, text, images, MP3/WAV). Used for this task only and not saved to the Knowledge hub.</small>
+      </div>
       <button className="primary-btn run-agent-btn" disabled={!task.trim() || busy} onClick={run}>
         {busy ? <Loader2 size={16} className="spin" /> : <Zap size={16} />} {busy ? "Agent is working…" : "Run agent"}
       </button>

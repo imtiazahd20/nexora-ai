@@ -4,6 +4,8 @@ import db, { parseJsonArray } from "@/lib/server/db";
 import { friendlyAiError } from "@/lib/server/ai";
 import { runAgent } from "@/lib/server/agent-runner";
 import { guarded } from "@/lib/server/workspace";
+import { IngestError } from "@/lib/server/ingest";
+import { readAttachments, type Extras } from "@/lib/server/attachments";
 import { HttpError, jsonError, readJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
@@ -17,10 +19,26 @@ const runSchema = z.object({
 
 /** Runs an agent and records the run with its trace. The work happens in lib/server/agent-runner.ts. */
 export const POST = guarded("run", async (request: NextRequest, ctx) => {
-  const parsed = await readJson(request, runSchema);
-  if (!parsed.ok) return parsed.response;
+  let input: z.infer<typeof runSchema>;
+  let files: File[] = [];
+  if ((request.headers.get("content-type") || "").includes("multipart/form-data")) {
+    let form: FormData;
+    try { form = await request.formData(); } catch { return jsonError("Could not read the attached files. Try again with smaller files."); }
+    const checked = runSchema.safeParse({ agentId: String(form.get("agentId") ?? ""), task: String(form.get("task") ?? "") });
+    if (!checked.success) return jsonError(checked.error.issues[0]?.message || "Enter a task for the agent.");
+    input = checked.data;
+    files = form.getAll("files").filter((f): f is File => typeof f !== "string" && "name" in f);
+  } else {
+    const parsed = await readJson(request, runSchema);
+    if (!parsed.ok) return parsed.response;
+    input = parsed.data;
+  }
+  let extras: Extras | undefined;
+  try { if (files.length) extras = await readAttachments(files); } catch (e) {
+    return jsonError(e instanceof IngestError ? e.message : "Could not read the attached files.");
+  }
   try {
-    return NextResponse.json(await runAgent(ctx, parsed.data.agentId, parsed.data.task));
+    return NextResponse.json(await runAgent(ctx, input.agentId, input.task, { extras, attachedNames: files.map(f => f.name) }));
   } catch (error) {
     if (error instanceof HttpError) return jsonError(error.message, error.status);
     console.error("[agents/run] failed", error);
