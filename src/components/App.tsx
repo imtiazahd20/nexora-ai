@@ -240,8 +240,8 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           <div className="sidebar-bottom">
             <div className="plan-card">
               <div className="plan-icon"><Zap size={16} /></div>
-              <strong>NEXORA AI v0.5</strong>
-              <p>Chat with attachments, general-knowledge answers, sample-data connectors, roles and approvals. See the roadmap for what is real vs. next.</p>
+              <strong>NEXORA AI v1.0</strong>
+              <p>Chat, agents with attachments, workflows with a visual canvas and daily schedules, roles and approvals. Connectors use sample data; see the roadmap for what is real vs. next.</p>
               <div className="plan-meter"><i /></div>
               <a className="text-btn" href="#roadmap">View roadmap</a>
             </div>
