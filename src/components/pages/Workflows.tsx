@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowDown, ArrowUp, Check, CircleX, Clock, FileText, GitBranch, Hourglass, Loader2, CalendarClock, Plus, RotateCcw, Search, Send,
-  Settings2, Share2, SkipForward, Sparkles, Trash2, Workflow, Zap
+  Settings2, Share2, SkipForward, Sparkles, Trash2, Workflow, Zap, LayoutList, Network, GripVertical, Play, Flag
 } from "lucide-react";
+import { reorder } from "@/lib/client/reorder";
 import { api, prettyDateTime, sendJson, ApiError, remove } from "@/lib/client/api";
 import type { Connector, StepDef, WorkflowRun, WorkflowStep, WorkflowTemplate } from "@/lib/types";
 import { CopyButton, InlineError, Markdown, Modal, ModalHead, PageIntro, SourceList, StatusBadge } from "@/components/ui";
@@ -203,6 +204,128 @@ function StepList({ steps }: { steps: WorkflowStep[] }) {
 type DraftStep = StepDef & { _k: number };
 let counter = 0;
 
+/** The fields for one step. Used by both the list view and the canvas inspector. */
+function StepEditor({ s, i, connectors, set }: { s: DraftStep; i: number; connectors: Connector[]; set: (i: number, patch: Partial<StepDef>) => void }) {
+  const conn = s.type === "action" ? connectors.find(c => c.id === s.connector) : undefined;
+  const spec = conn?.actions?.find(a => a.id === (s.type === "action" ? s.action : ""));
+  return (
+    <>
+      {s.type === "retrieve" && <p className="muted-note">Searches the Knowledge hub using the person&apos;s input. Only documents their role may open are used.</p>}
+      {s.type === "ai" && (<>
+        <textarea className="form-textarea" rows={3} aria-label="Instruction for the AI" value={s.instruction} onChange={e => set(i, { instruction: e.target.value })} placeholder="Tell the AI what to write, e.g. Summarize in 5 bullets for the team." />
+        <div className="builder-row"><label className="field-label slim" htmlFor={`retry-${s._k}`}>If the AI is busy, retry</label>
+          <select id={`retry-${s._k}`} className="form-input" value={s.retries || 0} onChange={e => set(i, { retries: Number(e.target.value) } as Partial<StepDef>)}>
+            {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? "Do not retry" : `Up to ${n} more time${n === 1 ? "" : "s"}`}</option>)}</select></div></>)}
+      {s.type === "condition" && (<>
+        <div className="builder-row">
+          <select className="form-input" aria-label="What to check" value={s.field} onChange={e => set(i, { field: e.target.value } as Partial<StepDef>)}>
+            <option value="input">The person&apos;s input</option><option value="last">The previous step&apos;s text</option></select>
+          <select className="form-input" aria-label="Condition" value={s.operator} onChange={e => set(i, { operator: e.target.value } as Partial<StepDef>)}>
+            <option value="contains">contains</option><option value="not_contains">does not contain</option><option value="not_empty">is not empty</option><option value="is_empty">is empty</option></select>
+        </div>
+        {(s.operator === "contains" || s.operator === "not_contains") && <input className="form-input" aria-label="Text to look for" value={s.value || ""} onChange={e => set(i, { value: e.target.value } as Partial<StepDef>)} placeholder="Text to look for, e.g. urgent" />}
+        <div className="builder-row"><label className="field-label slim" htmlFor={`other-${s._k}`}>If it is not true</label>
+          <select id={`other-${s._k}`} className="form-input" value={s.otherwise === "stop" ? "stop" : `skip${s.skip || 1}`} onChange={e => e.target.value === "stop" ? set(i, { otherwise: "stop" } as Partial<StepDef>) : set(i, { otherwise: "skip", skip: Number(e.target.value.slice(4)) } as Partial<StepDef>)}>
+            <option value="stop">Stop the workflow here</option>{[1, 2, 3, 4].map(n => <option key={n} value={`skip${n}`}>Skip the next {n} step{n === 1 ? "" : "s"}</option>)}</select></div>
+        <p className="muted-note">Branching: when the condition is true the workflow carries on to the next step.</p></>)}
+      {s.type === "approval" && <input className="form-input" aria-label="What the approver should check" value={s.message} onChange={e => set(i, { message: e.target.value })} placeholder="What should the approver check?" />}
+      {s.type === "action" && (<>
+        {!connectors.length && <p className="muted-note">No connectors available.</p>}
+        <div className="builder-row">
+          <select className="form-input" aria-label="Tool" value={s.connector} onChange={e => { const c = connectors.find(x => x.id === e.target.value); set(i, { connector: e.target.value, action: c?.actions?.[0]?.id || "", params: {} } as Partial<StepDef>); }}>
+            {connectors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select className="form-input" aria-label="Action" value={s.action} onChange={e => set(i, { action: e.target.value, params: {} } as Partial<StepDef>)}>
+            {conn?.actions?.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+          </select>
+        </div>
+        {spec?.fields.map(f => (
+          <div key={f.name}>
+            <label className="field-label slim">{f.label}</label>
+            <input className="form-input" value={s.params[f.name] || ""} onChange={e => set(i, { params: { ...s.params, [f.name]: e.target.value } } as Partial<StepDef>)} placeholder={f.placeholder || "{{last}} or {{input}}"} />
+          </div>
+        ))}
+        <p className="muted-note">This step always waits for an admin to approve, and is only allowed once the tool is connected.</p>
+      </>)}
+    </>
+  );
+}
+
+const NODE_HINT = (s: StepDef) =>
+  s.type === "ai" ? (s.instruction.trim() || "Add an instruction") :
+  s.type === "approval" ? (s.message.trim() || "Add what to check") :
+  s.type === "action" ? `${s.connector || "Choose a tool"} · ${s.action || "action"}` :
+  s.type === "condition" ? `${s.field === "input" ? "Input" : "Previous text"} ${s.operator.replace("_", " ")}${s.value ? ` “${s.value}”` : ""}` :
+  "Looks through the Knowledge hub";
+
+/** Visual canvas: drag steps to reorder, drag a step type from the palette onto the flow, click a step to edit it. */
+function FlowCanvas({ steps, selected, onSelect, onAdd, onMove, onRemove, connectors, set }: {
+  steps: DraftStep[]; selected: number | null; onSelect: (k: number | null) => void; onAdd: (t: StepDef["type"], at?: number) => void;
+  onMove: (from: number, to: number) => void; onRemove: (i: number) => void; connectors: Connector[]; set: (i: number, patch: Partial<StepDef>) => void;
+}) {
+  const [over, setOver] = useState<number | null>(null);
+  const full = steps.length >= 12;
+  function drop(e: React.DragEvent, at: number) {
+    e.preventDefault(); setOver(null);
+    try {
+      const d = JSON.parse(e.dataTransfer.getData("text/nexora-step")) as { kind: "move"; from: number } | { kind: "new"; type: StepDef["type"] };
+      if (d.kind === "move") onMove(d.from, at); else if (!full) onAdd(d.type, at);
+    } catch { /* not ours */ }
+  }
+  const zone = (at: number) => (
+    <li className={`canvas-link ${over === at ? "over" : ""}`} aria-hidden="true"
+      onDragOver={e => { e.preventDefault(); setOver(at); }} onDragLeave={() => setOver(o => o === at ? null : o)} onDrop={e => drop(e, at)}>
+      <span className="canvas-line" /><span className="canvas-drop">Drop here</span>
+    </li>
+  );
+  const selIndex = steps.findIndex(s => s._k === selected);
+  return (
+    <div className="canvas-wrap">
+      <div className="canvas-palette" aria-label="Step types">
+        <strong>Drag onto the flow</strong>
+        {(["retrieve", "ai", "condition", "approval", "action"] as const).map(t => (
+          <button key={t} type="button" className={`flow-chip ${t} palette-item`} draggable disabled={full}
+            onDragStart={e => { e.dataTransfer.setData("text/nexora-step", JSON.stringify({ kind: "new", type: t })); e.dataTransfer.effectAllowed = "copy"; }}
+            onClick={() => onAdd(t)} title="Drag onto the flow, or click to add at the end"><Plus size={13} /> {TYPE_LABEL[t]}</button>
+        ))}
+        {full && <small>The most steps allowed is 12.</small>}
+      </div>
+      <div className="canvas-stage">
+        <ol className="canvas-flow" aria-label="Workflow steps in order">
+          <li className="canvas-end"><Play size={13} /> Person&apos;s input</li>
+          {zone(0)}
+          {steps.map((s, i) => (
+            <li key={s._k} className="canvas-item">
+              <div className={`canvas-node ${s.type} ${selected === s._k ? "selected" : ""}`} draggable
+                onDragStart={e => { e.dataTransfer.setData("text/nexora-step", JSON.stringify({ kind: "move", from: i })); e.dataTransfer.effectAllowed = "move"; }}>
+                <GripVertical size={16} className="canvas-grip" aria-hidden="true" />
+                <button type="button" className="canvas-node-main" aria-pressed={selected === s._k} onClick={() => onSelect(selected === s._k ? null : s._k)}>
+                  <span className={`flow-chip ${s.type}`}>{i + 1}. {TYPE_LABEL[s.type]}</span>
+                  <span className="canvas-hint">{NODE_HINT(s)}</span>
+                  {s.type === "condition" && <span className="canvas-branch">If not true: {s.otherwise === "stop" ? "stop here" : `skip next ${s.skip || 1}`}</span>}
+                  {s.type === "action" && <span className="canvas-branch">Waits for admin approval</span>}
+                </button>
+                <button type="button" className="icon-btn" aria-label="Move step up" onClick={() => onMove(i, i - 1)} disabled={i === 0}><ArrowUp size={15} /></button>
+                <button type="button" className="icon-btn" aria-label="Move step down" onClick={() => onMove(i, i + 2)} disabled={i === steps.length - 1}><ArrowDown size={15} /></button>
+                <button type="button" className="icon-btn danger-hover" aria-label="Remove step" onClick={() => onRemove(i)}><Trash2 size={15} /></button>
+              </div>
+              {zone(i + 1)}
+            </li>
+          ))}
+          <li className="canvas-end"><Flag size={13} /> Result</li>
+        </ol>
+        {steps.length === 0 && <p className="muted-note">No steps yet. Drag one from the left, or click it to add.</p>}
+        {selIndex >= 0 && (
+          <div className="canvas-inspector" aria-live="polite">
+            <div className="canvas-inspector-head"><span className={`flow-chip ${steps[selIndex].type}`}>Editing step {selIndex + 1}: {TYPE_LABEL[steps[selIndex].type]}</span><span className="spacer" />
+              <button type="button" className="text-btn" onClick={() => onSelect(null)}>Close</button></div>
+            <StepEditor s={steps[selIndex]} i={selIndex} connectors={connectors} set={set} />
+          </div>)}
+      </div>
+    </div>
+  );
+}
+
 type Version = { version: number; name: string; savedBy: string | null; createdAt: string };
 
 function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; onClose: () => void; onSaved: (key: string) => void }) {
@@ -224,7 +347,7 @@ function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; on
 
   const set = (i: number, patch: Partial<StepDef>) => setSteps(s => s.map((x, j) => j === i ? ({ ...x, ...patch } as DraftStep) : x));
   const move = (i: number, d: number) => setSteps(s => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
-  const add = (type: StepDef["type"]) => setSteps(s => {
+  const add = (type: StepDef["type"], at?: number) => setSteps(s => {
     if (s.length >= 12) return s;
     const c = connectors[0];
     const step: DraftStep = type === "retrieve" ? { type, _k: counter++ }
@@ -232,8 +355,13 @@ function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; on
       : type === "condition" ? { type, field: "last", operator: "contains", value: "", otherwise: "stop", skip: 1, _k: counter++ }
       : type === "approval" ? { type, message: "", _k: counter++ }
       : { type: "action", connector: c?.id || "", action: c?.actions?.[0]?.id || "", params: {}, _k: counter++ };
-    return [...s, step];
+    const n = [...s]; n.splice(at === undefined ? n.length : Math.max(0, Math.min(at, n.length)), 0, step);
+    setSelected(step._k);
+    return n;
   });
+  const moveTo = (from: number, to: number) => setSteps(s => reorder(s, from, to));
+  const [view, setView] = useState<"canvas" | "list">("canvas");
+  const [selected, setSelected] = useState<number | null>(null);
 
   const [plain, setPlain] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -275,59 +403,26 @@ function Builder({ initial, onClose, onSaved }: { initial?: WorkflowTemplate; on
       <select id="auto-access" className="form-input" value={access} onChange={e => setAccess(e.target.value as typeof access)}>
         {(Object.keys(ACCESS_LABEL) as (keyof typeof ACCESS_LABEL)[]).map(k => <option key={k} value={k}>{ACCESS_LABEL[k]}</option>)}
       </select>
-      <div className="field-label">Steps</div>
-      <ol className="builder-steps">
+      <div className="builder-viewbar"><div className="field-label">Steps</div><span className="spacer" />
+        <div className="seg" role="group" aria-label="How to show the steps">
+          <button type="button" className={view === "canvas" ? "on" : ""} aria-pressed={view === "canvas"} onClick={() => setView("canvas")}><Network size={14} /> Canvas</button>
+          <button type="button" className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}><LayoutList size={14} /> List</button></div></div>
+      {view === "canvas" && <FlowCanvas steps={steps} selected={selected} onSelect={setSelected} onAdd={add} onMove={moveTo} connectors={connectors} set={set}
+        onRemove={i => { setSteps(x => x.filter((_, j) => j !== i)); setSelected(null); }} />}
+      <ol className="builder-steps" hidden={view === "canvas"}>
         {steps.map((s, i) => {
-          const conn = s.type === "action" ? connectors.find(c => c.id === s.connector) : undefined;
-          const spec = conn?.actions?.find(a => a.id === (s.type === "action" ? s.action : ""));
           return (
             <li key={s._k} className="builder-step">
               <div className="builder-step-head"><span className={`flow-chip ${s.type}`}>{i + 1}. {TYPE_LABEL[s.type]}</span><span className="spacer" />
                 <button className="icon-btn" aria-label="Move step up" onClick={() => move(i, -1)} disabled={i === 0}><ArrowUp size={15} /></button>
                 <button className="icon-btn" aria-label="Move step down" onClick={() => move(i, 1)} disabled={i === steps.length - 1}><ArrowDown size={15} /></button>
                 <button className="icon-btn danger-hover" aria-label="Remove step" onClick={() => setSteps(x => x.filter((_, j) => j !== i))}><Trash2 size={15} /></button></div>
-              {s.type === "retrieve" && <p className="muted-note">Searches the Knowledge hub using the person&apos;s input. Only documents their role may open are used.</p>}
-              {s.type === "ai" && (<>
-                <textarea className="form-textarea" rows={3} aria-label="Instruction for the AI" value={s.instruction} onChange={e => set(i, { instruction: e.target.value })} placeholder="Tell the AI what to write, e.g. Summarize in 5 bullets for the team." />
-                <div className="builder-row"><label className="field-label slim" htmlFor={`retry-${s._k}`}>If the AI is busy, retry</label>
-                  <select id={`retry-${s._k}`} className="form-input" value={s.retries || 0} onChange={e => set(i, { retries: Number(e.target.value) } as Partial<StepDef>)}>
-                    {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? "Do not retry" : `Up to ${n} more time${n === 1 ? "" : "s"}`}</option>)}</select></div></>)}
-              {s.type === "condition" && (<>
-                <div className="builder-row">
-                  <select className="form-input" aria-label="What to check" value={s.field} onChange={e => set(i, { field: e.target.value } as Partial<StepDef>)}>
-                    <option value="input">The person&apos;s input</option><option value="last">The previous step&apos;s text</option></select>
-                  <select className="form-input" aria-label="Condition" value={s.operator} onChange={e => set(i, { operator: e.target.value } as Partial<StepDef>)}>
-                    <option value="contains">contains</option><option value="not_contains">does not contain</option><option value="not_empty">is not empty</option><option value="is_empty">is empty</option></select>
-                </div>
-                {(s.operator === "contains" || s.operator === "not_contains") && <input className="form-input" aria-label="Text to look for" value={s.value || ""} onChange={e => set(i, { value: e.target.value } as Partial<StepDef>)} placeholder="Text to look for, e.g. urgent" />}
-                <div className="builder-row"><label className="field-label slim" htmlFor={`other-${s._k}`}>If it is not true</label>
-                  <select id={`other-${s._k}`} className="form-input" value={s.otherwise === "stop" ? "stop" : `skip${s.skip || 1}`} onChange={e => e.target.value === "stop" ? set(i, { otherwise: "stop" } as Partial<StepDef>) : set(i, { otherwise: "skip", skip: Number(e.target.value.slice(4)) } as Partial<StepDef>)}>
-                    <option value="stop">Stop the workflow here</option>{[1, 2, 3, 4].map(n => <option key={n} value={`skip${n}`}>Skip the next {n} step{n === 1 ? "" : "s"}</option>)}</select></div>
-                <p className="muted-note">Branching: when the condition is true the workflow carries on to the next step.</p></>)}
-              {s.type === "approval" && <input className="form-input" aria-label="What the approver should check" value={s.message} onChange={e => set(i, { message: e.target.value })} placeholder="What should the approver check?" />}
-              {s.type === "action" && (<>
-                {!connectors.length && <p className="muted-note">No connectors available.</p>}
-                <div className="builder-row">
-                  <select className="form-input" aria-label="Tool" value={s.connector} onChange={e => { const c = connectors.find(x => x.id === e.target.value); set(i, { connector: e.target.value, action: c?.actions?.[0]?.id || "", params: {} } as Partial<StepDef>); }}>
-                    {connectors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                  <select className="form-input" aria-label="Action" value={s.action} onChange={e => set(i, { action: e.target.value, params: {} } as Partial<StepDef>)}>
-                    {conn?.actions?.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
-                  </select>
-                </div>
-                {spec?.fields.map(f => (
-                  <div key={f.name}>
-                    <label className="field-label slim">{f.label}</label>
-                    <input className="form-input" value={s.params[f.name] || ""} onChange={e => set(i, { params: { ...s.params, [f.name]: e.target.value } } as Partial<StepDef>)} placeholder={f.placeholder || "{{last}} or {{input}}"} />
-                  </div>
-                ))}
-                <p className="muted-note">This step always waits for an admin to approve, and is only allowed once the tool is connected.</p>
-              </>)}
+              <StepEditor s={s} i={i} connectors={connectors} set={set} />
             </li>
           );
         })}
       </ol>
-      <div className="builder-add">
+      <div className="builder-add" hidden={view === "canvas"}>
         <span>Add a step:</span>
         {(["retrieve", "ai", "condition", "approval", "action"] as const).map(t => <button key={t} className="secondary-btn small" onClick={() => add(t)} disabled={steps.length >= 12}><Plus size={13} /> {TYPE_LABEL[t]}</button>)}
       </div>

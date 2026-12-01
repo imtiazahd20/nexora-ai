@@ -624,4 +624,15 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     await expect(readAttachments([new File(["x"], "virus.exe")])).rejects.toThrow(/can't be attached/);
     await expect(readAttachments(Array.from({ length: 5 }, (_, i) => new File(["x"], `f${i}.txt`)))).rejects.toThrow(/at most 4/);
   });
+  it("canvas reordering moves a step to the chosen gap", async () => {
+    const { reorder } = await import("@/lib/client/reorder");
+    const l = ["a", "b", "c", "d"];
+    expect(reorder(l, 0, 2)).toEqual(["b", "a", "c", "d"]);
+    expect(reorder(l, 3, 0)).toEqual(["d", "a", "b", "c"]);
+    expect(reorder(l, 1, 4)).toEqual(["a", "c", "d", "b"]);
+    expect(reorder(l, 1, 2)).toBe(l);
+    expect(reorder(l, 1, 1)).toBe(l);
+    expect(reorder(l, 9, 0)).toBe(l);
+    expect(l).toEqual(["a", "b", "c", "d"]);
+  });
 });

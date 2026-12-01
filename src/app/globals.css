@@ -906,3 +906,35 @@ select.form-input { appearance: auto; }
 .rate-btns{display:inline-flex;gap:2px;margin-left:6px}.rate-btns .icon-btn.active{color:var(--accent,#2f6f4f);background:rgba(0,0,0,.07)}
 .agent-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
 .agent-attach .field-hint { flex-basis: 100%; opacity: .75; }
+
+.builder-viewbar { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.seg { display: inline-flex; border: var(--bw) solid var(--ink); border-radius: 999px; overflow: hidden; }
+.seg button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.seg button.on { background: var(--yellow); color: var(--on-color); }
+.seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+.canvas-wrap { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 14px; margin: 8px 0 12px; }
+.canvas-palette { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); align-self: start; }
+.canvas-palette strong { font-size: 13px; }
+.palette-item { cursor: grab; font: inherit; font-size: 12.5px; font-weight: 700; }
+.palette-item:disabled { opacity: .5; cursor: not-allowed; }
+.canvas-stage { min-width: 0; padding: 14px; border: var(--bw) dashed var(--ink); border-radius: var(--radius); background: var(--bg); background-image: radial-gradient(color-mix(in srgb, var(--ink) 22%, transparent) 1px, transparent 1px); background-size: 18px 18px; }
+.canvas-flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: center; }
+.canvas-item { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.canvas-end { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--card2); font-size: 12.5px; font-weight: 700; }
+.canvas-link { position: relative; width: 100%; height: 30px; display: flex; align-items: center; justify-content: center; list-style: none; }
+.canvas-line { width: 2px; height: 100%; background: var(--ink); opacity: .55; }
+.canvas-link::after { content: ""; position: absolute; bottom: 2px; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--ink); opacity: .55; }
+.canvas-drop { display: none; position: absolute; padding: 2px 12px; border: 2px dashed var(--ink); border-radius: 999px; background: var(--yellow); color: var(--on-color); font-size: 12px; font-weight: 700; }
+.canvas-link.over { height: 46px; }
+.canvas-link.over .canvas-drop { display: inline-block; }
+.canvas-node { display: flex; align-items: center; gap: 4px; width: min(560px, 100%); padding: 8px 8px 8px 6px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); cursor: grab; }
+.canvas-node.selected { box-shadow: 0 0 0 3px var(--yellow); }
+.canvas-node.ai { border-left-width: 6px; }
+.canvas-grip { flex: none; opacity: .5; }
+.canvas-node-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 2px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.canvas-node-main:focus-visible { outline: 2px solid var(--ink); }
+.canvas-hint { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; opacity: .8; }
+.canvas-branch { font-size: 12px; font-weight: 700; opacity: .7; }
+.canvas-inspector { margin-top: 14px; padding: 12px 14px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); }
+.canvas-inspector-head { display: flex; align-items: center; margin-bottom: 8px; }
+@media (max-width: 720px) { .canvas-wrap { grid-template-columns: 1fr; } .canvas-palette { flex-direction: row; flex-wrap: wrap; align-items: center; } }

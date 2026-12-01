@@ -40,7 +40,8 @@ const PHASES: Phase[] = [
       N("Autonomous sales and customer-service agents on live CRM, with approvals", "Salesforce Agentforce"),
       D("Advanced workflow builder: if/then conditions with branching, retries when the AI is busy, saved versions you can restore, a step-by-step trace of every run, role-limited automations"),
       D("Daily workflow schedules: pick a workflow and an input and it runs by itself every day (needs the daily job switched on)"),
-      N("Event triggers and a visual drag-and-drop canvas (need a live background job runner)", "Product guide, Dify, Zapier")] },
+      D("Visual workflow canvas: drag step types onto a flow, drag steps to reorder, click a step to edit it (list view still available)"),
+      N("Event triggers that start a workflow when something happens (need a live background job runner)", "Product guide, Dify, Zapier")] },
   { n: 5, title: "Commercial SaaS", status: "Partly built", tone: "prototype", text: "Multi-tenancy, enterprise administration, analytics and deployment.",
     items: [
       D("Sign-in, roles (viewer / editor / admin) and separate workspaces"), D("Audit log and team management"), D("Product Feedback: team chat with @tags, categories, statuses and a notification bell"), D("Invitation emails with a one-time set-password link (needs email settings)"),
