@@ -18,7 +18,7 @@ import { ROLES, ROLE_RANK, type Role } from "@/lib/permissions";
 export type HybridPassage = RankedPassage & { chunkId: string; via: Via };
 
 export interface Retriever {
-  search(args: { workspaceId: string; role: Role; query: string; limit?: number }): Promise<HybridPassage[]>;
+  search(args: { workspaceId: string; role: Role; query: string; limit?: number; publicOnly?: boolean }): Promise<HybridPassage[]>;
 }
 
 type Row = { chunkId: string; documentId: string; documentName: string; text: string; embedding: Buffer | null; embedModel: string | null };
@@ -50,12 +50,13 @@ export async function searchStatus(workspaceId: string) {
 }
 
 class HybridRetriever implements Retriever {
-  async search({ workspaceId, role, query, limit = 5 }: { workspaceId: string; role: Role; query: string; limit?: number }) {
+  async search({ workspaceId, role, query, limit = 5, publicOnly = false }: { workspaceId: string; role: Role; query: string; limit?: number; publicOnly?: boolean }) {
     const access = allowedAccess(role);
+    const only = publicOnly ? " AND d.public_web = 1" : ""; // website chat: only documents an admin marked public
     const rows = (await db.prepare(
       `SELECT c.id as chunkId, c.document_id as documentId, d.name as documentName, c.text, c.embedding, c.embed_model as embedModel
          FROM chunks c JOIN documents d ON d.id = c.document_id
-        WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})`
+        WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})${only}`
     ).all(workspaceId, ...access)) as Row[];
     if (!rows.length) return [];
 
@@ -67,7 +68,7 @@ class HybridRetriever implements Retriever {
       if (rows.some(r => r.embedModel !== embedder.id)) await embedPending(workspaceId, 2000, embedder);
       const fresh = (await db.prepare(
         `SELECT c.id as chunkId, c.embedding, c.embed_model as embedModel FROM chunks c JOIN documents d ON d.id = c.document_id
-          WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})`
+          WHERE c.workspace_id = ? AND d.access IN (${access.map(() => "?").join(",")})${only}`
       ).all(workspaceId, ...access)) as { chunkId: string; embedding: Buffer | null; embedModel: string | null }[];
       const vec = new Map(fresh.filter(f => f.embedding && f.embedModel === embedder.id).map(f => [f.chunkId, fromBuffer(f.embedding!)]));
       const [q] = await embedder.embed([query]);
@@ -110,13 +111,15 @@ class HybridRetriever implements Retriever {
 /** Records each question (and how many passages it found) so admins can see what people look for and what is missing. */
 class LoggedRetriever implements Retriever {
   private inner = new HybridRetriever();
-  async search(args: { workspaceId: string; role: Role; query: string; limit?: number }) {
+  async search(args: { workspaceId: string; role: Role; query: string; limit?: number; publicOnly?: boolean }) {
     const results = await this.inner.search(args);
     const q = args.query.replace(/\s+/g, " ").trim().slice(0, 200);
     if (q) {
-      void db.prepare("INSERT INTO search_log (id, workspace_id, query, results, created_at) VALUES (?, ?, ?, ?, ?)")
-        .run(randomUUID(), args.workspaceId, q, results.length, new Date().toISOString())
-        .catch(e => console.error("[search_log] failed", e instanceof Error ? e.message : e));
+      // Awaited (not fire-and-forget): on serverless hosting, work left running after the response is frozen.
+      try {
+        await db.prepare("INSERT INTO search_log (id, workspace_id, query, results, created_at) VALUES (?, ?, ?, ?, ?)")
+          .run(randomUUID(), args.workspaceId, q, results.length, new Date().toISOString());
+      } catch (e) { console.error("[search_log] failed", e instanceof Error ? e.message : e); }
     }
     return results;
   }

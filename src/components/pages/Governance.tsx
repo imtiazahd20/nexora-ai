@@ -8,6 +8,7 @@ import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
 import type { AuditEvent, Member } from "@/lib/types";
 import { CopyButton, Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import WidgetSettings from "@/components/pages/WidgetSettings";
 
 type Control = { icon: ReactNode; title: string; status: "Implemented" | "Prototype" | "Planned"; text: string };
 const CONTROLS: Control[] = [
@@ -20,10 +21,10 @@ const CONTROLS: Control[] = [
   { icon: <Activity />, title: "Audit log", status: "Implemented", text: "Sign-ins, uploads, connector changes, runs and every approval decision are recorded with who and when (150 most recent shown)." },
   { icon: <ShieldAlert />, title: "Prompt-injection guardrails", status: "Implemented", text: "Document text is passed to the AI as untrusted reference material. Instructions found inside documents are ignored." },
   { icon: <FileWarning />, title: "Upload checks", status: "Prototype", text: "File type and 12 MB limits are enforced. Malware scanning and retention policies are still required for production." },
-  { icon: <Lock />, title: "Encryption, backups & key management", status: "Planned", text: "Encryption at rest, managed keys, backups and deletion workflows. Data is currently stored unencrypted in local SQLite." }
+  { icon: <Lock />, title: "Encryption, backups & key management", status: "Prototype", text: "Admins can download a backup file of the workspace. Encryption at rest, managed keys and deletion workflows are still planned. Data is currently stored unencrypted in local SQLite." }
 ];
 
-type Tab = "controls" | "team" | "ai" | "memory" | "usage" | "audit";
+type Tab = "controls" | "team" | "ai" | "memory" | "usage" | "audit" | "web";
 
 export default function Governance({ ctx }: { ctx: AppContext }) {
   const ai = ctx.stats.ai;
@@ -33,7 +34,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
     <div className="page-stack">
       <PageIntro eyebrow="Trust & control" tone="lime" title="Governance" text="Who can do what, what the AI may see, and a record of everything that happened." />
       <div className="tabs" role="tablist" aria-label="Governance sections">
-        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["memory", "Company memory"], ["usage", "Usage & cost"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
+        {([["controls", "Controls"], ["team", "Team & roles"], ["ai", "AI settings"], ["memory", "Company memory"], ["usage", "Usage & cost"], ["web", "Website chat"], ["audit", "Audit log"]] as [Tab, string][]).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -52,11 +53,17 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
           ))}
         </div>
         <div className="warning-strip"><ShieldCheck size={17} /><span><strong>Before real company data:</strong> this is a prototype. Keep it on your own computer, do not expose it to the internet, and avoid regulated or highly confidential documents until SSO, encryption and a security review are done.</span></div>
+        {isAdmin && (
+          <div className="panel backup-panel">
+            <div className="panel-head"><div><h3>Back up your workspace</h3><p>Download one file with your documents, agents, automations, schedules, company memory, tickets and settings. Keep it somewhere safe: it contains your company text. People&apos;s accounts, passwords and connected-tool tokens are never included.</p></div></div>
+            <a className="primary-btn" href="/api/export" download>Download backup (JSON)</a>
+          </div>)}
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "memory" && <MemoryTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "usage" && (isAdmin ? <Analytics /> : <p className="muted-note">Only admins can see usage and cost.</p>)}
+      {tab === "web" && (isAdmin ? <WidgetSettings ctx={ctx} /> : <p className="muted-note">Only admins can manage the website chat.</p>)}
       {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
     </div>
   );

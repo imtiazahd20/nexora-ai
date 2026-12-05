@@ -328,6 +328,27 @@ async function migrate(driver: Driver) {
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS service_catalog (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'general',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    fields TEXT NOT NULL DEFAULT '[]',
+    created_by_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS website_chat (
+    workspace_id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    widget_key TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT 'Ask us anything',
+    welcome TEXT NOT NULL DEFAULT 'Hi! Ask me a question and I will answer from our public information.',
+    window_start TEXT,
+    window_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS ticket_replies (
     id TEXT PRIMARY KEY,
     ticket_id TEXT NOT NULL,
@@ -447,6 +468,20 @@ async function migrate(driver: Driver) {
     last_status TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS workflow_hooks (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    workflow_key TEXT NOT NULL,
+    workflow_name TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL UNIQUE,
+    created_by TEXT NOT NULL,
+    created_by_name TEXT NOT NULL DEFAULT '',
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT '',
+    window_start TEXT,
+    window_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS automations (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -489,6 +524,7 @@ async function migrate(driver: Driver) {
   await addColumn(x, "documents", "file_path", "TEXT");
   await addColumn(x, "documents", "source", "TEXT NOT NULL DEFAULT 'upload'");
   await addColumn(x, "documents", "folder", "TEXT NOT NULL DEFAULT ''");
+  await addColumn(x, "documents", "public_web", "INTEGER NOT NULL DEFAULT 0");
   await addColumn(x, "documents", "owner", "TEXT NOT NULL DEFAULT ''");
   await addColumn(x, "documents", "verified_at", "TEXT");
   await addColumn(x, "documents", "verified_by", "TEXT");

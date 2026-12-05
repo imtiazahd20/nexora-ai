@@ -938,3 +938,20 @@ select.form-input { appearance: auto; }
 .canvas-inspector { margin-top: 14px; padding: 12px 14px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); }
 .canvas-inspector-head { display: flex; align-items: center; margin-bottom: 8px; }
 @media (max-width: 720px) { .canvas-wrap { grid-template-columns: 1fr; } .canvas-palette { flex-direction: row; flex-wrap: wrap; align-items: center; } }
+
+.hook-reveal { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 10px 0; padding: 10px 12px; border: var(--bw) dashed var(--ink); border-radius: var(--radius); background: var(--card2); }
+.hook-reveal code { max-width: 100%; overflow-wrap: anywhere; font-size: 12.5px; }
+.backup-panel .primary-btn { display: inline-flex; align-items: center; text-decoration: none; margin-top: 10px; }
+
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
+.catalog-card { display: flex; align-items: stretch; gap: 4px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); }
+.catalog-pick { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius); }
+.catalog-pick:hover { background: var(--yellow); color: var(--on-color); }
+.catalog-pick:focus-visible { outline: 2px solid var(--ink); }
+.catalog-pick small { opacity: .75; }
+.catalog-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 12px 14px; border: var(--bw) dashed var(--ink); border-radius: var(--radius); background: var(--bg); }
+.catalog-form h4 { margin: 0; }
+
+.check-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 600; }
+.public-docs { list-style: none; margin: 0; padding: 0; }
+.embed-code { display: block; margin: 8px 0; padding: 10px 12px; border: var(--bw) dashed var(--ink); border-radius: var(--radius); background: var(--card2); overflow-wrap: anywhere; font-size: 12.5px; }

@@ -11,7 +11,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["better-sqlite3", "mammoth", "unpdf", "pg", "@electric-sql/pglite", "read-excel-file", "unzipper", "nodemailer"],
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // The website chat page (/embed) must be allowed inside other sites' pages; everything else may not be framed.
+    return [
+      { source: "/((?!embed).*)", headers: securityHeaders },
+      { source: "/embed/:path*", headers: securityHeaders.filter(h => h.key !== "X-Frame-Options") }
+    ];
   }
 };
 

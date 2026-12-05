@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Headset, Loader2, Send, Sparkles } from "lucide-react";
+import { Check, Headset, Loader2, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { api, prettyDateTime, sendJson } from "@/lib/client/api";
 import { Empty, InlineError, Markdown, PageIntro } from "@/components/ui";
 import type { AppContext } from "@/components/App";
@@ -10,6 +10,7 @@ type Reply = { id: string; userName: string; body: string; createdAt: string };
 type Ticket = { id: string; userId: string; userName: string; category: string; subject: string; body: string; status: string; priority: string; suggestion: string; createdAt: string; replies: Reply[] };
 const CATS: [string, string][] = [["it", "IT"], ["hr", "HR"], ["finance", "Finance"], ["facilities", "Facilities"], ["general", "General"]];
 const STATUS: [string, string][] = [["open", "Open"], ["in_progress", "In progress"], ["resolved", "Resolved"]];
+type CatItem = { id: string; name: string; description: string; category: string; builtin: boolean; fields: { label: string; required: boolean }[] };
 const label = (list: [string, string][], k: string) => list.find(x => x[0] === k)?.[1] || k;
 
 export default function ServiceDesk({ ctx }: { ctx: AppContext }) {
@@ -22,7 +23,31 @@ export default function ServiceDesk({ ctx }: { ctx: AppContext }) {
   const [reply, setReply] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => { try { setTickets((await api<{ tickets: Ticket[] }>("/api/tickets")).tickets); } catch (e) { setError(e instanceof Error ? e.message : "Could not load tickets."); } }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); loadCatalog(); }, [load, loadCatalog]);
+
+  const [catalog, setCatalog] = useState<CatItem[]>([]);
+  const [picked, setPicked] = useState<CatItem | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [manage, setManage] = useState(false);
+  const [draft, setDraft] = useState({ name: "", description: "", category: "it", questions: "" });
+  const isAdmin = ctx.can("manage");
+  async function loadCatalog() { try { setCatalog((await api<{ items: CatItem[] }>("/api/tickets/catalog")).items); } catch { /* shown by the main load */ } }
+  async function submitRequest(e: React.FormEvent) {
+    e.preventDefault(); if (!picked) return; setBusy(true); setError("");
+    try {
+      const r = await sendJson<{ suggestion: string }>("/api/tickets/request", { itemId: picked.id, answers });
+      setPicked(null); setAnswers({}); await load();
+      ctx.notify(r.suggestion ? "Request sent. A suggested answer is shown on it." : "Request sent. Someone will pick it up.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not send the request."); }
+    finally { setBusy(false); }
+  }
+  async function addType(e: React.FormEvent) {
+    e.preventDefault(); setError("");
+    const fields = draft.questions.split("\n").map(l => l.trim()).filter(Boolean).map(l => ({ label: l.replace(/\*$/, "").trim(), required: l.endsWith("*") }));
+    try { await sendJson("/api/tickets/catalog", { name: draft.name, description: draft.description, category: draft.category, fields }); setDraft({ name: "", description: "", category: "it", questions: "" }); await loadCatalog(); ctx.notify("Request type added."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not add it."); }
+  }
+  async function dropType(id: string) { try { await api(`/api/tickets/catalog?id=${encodeURIComponent(id)}`, { method: "DELETE" }); await loadCatalog(); } catch (err) { setError(err instanceof Error ? err.message : "Could not remove it."); } }
 
   async function create(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
@@ -41,8 +66,38 @@ export default function ServiceDesk({ ctx }: { ctx: AppContext }) {
     <div className="page-stack">
       <PageIntro eyebrow="Help for your team" tone="lime" title="Service desk" text={staff ? "Requests from your team. Reply, set the status and close them out." : "Ask IT, HR, Finance or Facilities for help. You get an instant suggested answer from company knowledge when one exists."} />
       <InlineError message={error} onDismiss={() => setError("")} />
+      <div className="panel">
+        <div className="panel-head"><div><h3>Request catalogue</h3><p>Pick what you need and answer a few quick questions, so the right team gets everything they need first time.</p></div>
+          {isAdmin && <button type="button" className="text-btn" onClick={() => setManage(m => !m)}>{manage ? "Done" : "Manage request types"}</button>}</div>
+        <div className="catalog-grid">
+          {catalog.map(c => (
+            <div key={c.id} className="catalog-card">
+              <button type="button" className="catalog-pick" onClick={() => { setPicked(c); setAnswers({}); }}><strong>{c.name}</strong><small>{label(CATS, c.category)}{c.description ? ` · ${c.description}` : ""}</small></button>
+              {manage && !c.builtin && <button type="button" className="icon-btn" aria-label={`Remove ${c.name}`} onClick={() => dropType(c.id)}><Trash2 size={14} /></button>}
+            </div>))}
+        </div>
+        {picked && (
+          <form className="catalog-form" onSubmit={submitRequest}>
+            <h4>{picked.name}</h4>
+            {picked.fields.map(f => (
+              <div key={f.label}><label className="field-label" htmlFor={`cf-${f.label}`}>{f.label}{f.required ? "" : " (optional)"}</label>
+                <input id={`cf-${f.label}`} className="form-input" maxLength={1000} value={answers[f.label] || ""} onChange={e => setAnswers({ ...answers, [f.label]: e.target.value })} required={f.required} /></div>))}
+            <div style={{ display: "flex", gap: 8 }}><button className="primary-btn" disabled={busy}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} Send request</button>
+              <button type="button" className="secondary-btn" onClick={() => setPicked(null)}>Cancel</button></div>
+          </form>)}
+        {isAdmin && manage && (
+          <form className="catalog-form" onSubmit={addType}>
+            <h4>Add a request type{catalog.some(c => c.builtin) ? " (this replaces the starter list)" : ""}</h4>
+            <div><label className="field-label" htmlFor="ct-name">Name</label><input id="ct-name" className="form-input" maxLength={80} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Book a meeting room" required /></div>
+            <div><label className="field-label" htmlFor="ct-team">Team</label><select id="ct-team" className="form-input" value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>{CATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+            <div><label className="field-label" htmlFor="ct-desc">Short description (optional)</label><input id="ct-desc" className="form-input" maxLength={200} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></div>
+            <div><label className="field-label" htmlFor="ct-q">Questions, one per line (add * at the end if required)</label><textarea id="ct-q" className="form-textarea" rows={4} value={draft.questions} onChange={e => setDraft({ ...draft, questions: e.target.value })} placeholder={"Which room?*\nDate and time*\nNumber of people"} required /></div>
+            <button className="secondary-btn" disabled={draft.name.trim().length < 3 || !draft.questions.trim()}><Plus size={14} /> Add request type</button>
+          </form>)}
+      </div>
+
       <form className="panel" onSubmit={create}>
-        <div className="panel-head"><div><h3>New request</h3><p>Describe what you need. Please leave out passwords and card numbers.</p></div></div>
+        <div className="panel-head"><div><h3>Something else?</h3><p>Describe what you need. Please leave out passwords and card numbers.</p></div></div>
         <div className="settings-grid">
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <div><label className="field-label" htmlFor="tk-cat">Team</label>

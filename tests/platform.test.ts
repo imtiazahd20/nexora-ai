@@ -635,4 +635,105 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     expect(reorder(l, 9, 0)).toBe(l);
     expect(l).toEqual(["a", "b", "c", "d"]);
   });
+  it("workspace export has the right data, stays in one workspace and leaves out secrets", async () => {
+    const { buildExport } = await import("@/lib/server/export");
+    const a = await buildExport("ws-a", "Admin") as Record<string, unknown> & { counts: Record<string, number> };
+    const b = await buildExport("ws-b", "Admin") as Record<string, unknown>;
+    expect(a.app).toBe("NEXORA AI");
+    expect(Array.isArray(a.documents)).toBe(true);
+    expect(a).not.toHaveProperty("users");
+    expect(a).not.toHaveProperty("sessions");
+    const json = JSON.stringify(a);
+    expect(json).not.toMatch(/password_hash|"embedding"/);
+    const aDocs = (a.documents as { workspace_id: string }[]).map(d => d.workspace_id);
+    expect(aDocs.every(w => w === "ws-a")).toBe(true);
+    expect((b.documents as { workspace_id: string }[]).every(d => d.workspace_id === "ws-b")).toBe(true);
+    expect(a.counts.documents).toBe((a.documents as unknown[]).length);
+  });
+  it("webhook links: secret shown once, hashed at rest, rate limited, runs as creator's current role", async () => {
+    const h = await import("@/lib/server/workflow-hooks");
+    const db = (await import("@/lib/server/db")).default;
+    const admin = { workspaceId: "ws-a", userId: "u-admin", userName: "Admin", role: "admin" as const };
+    await expect(h.createHook(admin, "nope")).rejects.toThrow(/exists/);
+    const made = await h.createHook(admin, "actions");
+    expect(made.token).toMatch(/^[0-9a-f]{64}$/);
+    const row = (await db.prepare("SELECT token_hash as t FROM workflow_hooks WHERE id = ?").get(made.id)) as { t: string };
+    expect(row.t).not.toBe(made.token);
+    expect(JSON.stringify(await h.listHooks("ws-a"))).not.toContain(made.token);
+    expect(await h.listHooks("ws-b")).toEqual([]);
+    await expect(h.fireHook("short", "x")).rejects.toThrow(/Unknown/);
+    await expect(h.fireHook("0".repeat(64), "x")).rejects.toThrow(/Unknown/);
+    await expect(h.fireHook(made.token, "   ")).rejects.toThrow(/Send some text/);
+    await expect(h.fireHook(made.token, "x".repeat(h.MAX_HOOK_INPUT + 1))).rejects.toThrow(/too long/);
+    await db.prepare("UPDATE workflow_hooks SET window_start = ?, window_count = ? WHERE id = ?").run(new Date().toISOString(), h.MAX_CALLS_PER_HOUR, made.id);
+    await expect(h.fireHook(made.token, "hello")).rejects.toThrow(/too often/);
+    await expect(h.removeHook({ workspaceId: "ws-a", userId: "u-vic", role: "viewer" }, made.id)).rejects.toThrow(/Only the person/);
+    await h.removeHook(admin, made.id);
+    await expect(h.fireHook(made.token, "hello")).rejects.toThrow(/Unknown/);
+  });
+  it("service catalogue: starters, admin items stay in their workspace, answers are checked and turned into a ticket", async () => {
+    const c = await import("@/lib/server/service-catalog");
+    const starters = await c.listCatalog("ws-b");
+    expect(starters.length).toBeGreaterThan(3);
+    const item = starters.find(i => i.id === "starter-access")!;
+    expect(() => c.composeRequest(item, { "System or tool": "CRM" })).toThrow(/Please answer/);
+    const text = c.composeRequest(item, { "System or tool": "CRM", "Level of access": "Read only", "Reason": "Reporting" });
+    expect(text).toBe("System or tool: CRM\nLevel of access: Read only\nReason: Reporting");
+    await expect(c.addItem({ workspaceId: "ws-a", userName: "Admin" }, { name: "Room", description: "", category: "nope", priority: "normal", fields: [{ label: "Which?", required: true }] })).rejects.toThrow(/team/);
+    await expect(c.addItem({ workspaceId: "ws-a", userName: "Admin" }, { name: "Room", description: "", category: "facilities", priority: "normal", fields: [] })).rejects.toThrow(/at least one/);
+    const id = await c.addItem({ workspaceId: "ws-a", userName: "Admin" }, { name: "Book a room", description: "", category: "facilities", priority: "normal", fields: [{ label: "Which room?", required: true }, { label: " ", required: false }] });
+    const a = await c.listCatalog("ws-a");
+    expect(a.map(i => i.name)).toEqual(["Book a room"]);
+    expect(a[0].fields).toEqual([{ label: "Which room?", required: true }]);
+    expect((await c.listCatalog("ws-b")).some(i => i.name === "Book a room")).toBe(false);
+    await expect(c.removeItem("ws-b", id)).rejects.toThrow(/not found/);
+    await c.removeItem("ws-a", id);
+    expect((await c.listCatalog("ws-a")).length).toBeGreaterThan(3);
+  });
+  it("website chat: off by default, answers only from public docs, refuses restricted docs, rate limited", async () => {
+    const w = await import("@/lib/server/widget");
+    const db = (await import("@/lib/server/db")).default;
+    expect((await w.getWidget("ws-a")).enabled).toBe(false);
+    await expect(w.widgetAnswer("0".repeat(36), "hello")).rejects.toThrow(/not available/);
+    const key = await w.saveWidget("ws-a", { enabled: true, title: "Help", welcome: "Hi" });
+    expect(key).toMatch(/^[0-9a-f]{36}$/);
+    expect(await w.widgetTitle(key)).toEqual({ title: "Help", welcome: "Hi" });
+    expect(await w.widgetTitle("nope")).toBeNull();
+    // nothing is public yet, so there is nothing to answer from and the model is never asked
+    expect((await w.widgetAnswer(key, "What are your opening hours?")).answer).toBe(w.NO_ANSWER);
+    await expect(w.widgetAnswer(key, "  ")).rejects.toThrow(/Type a question/);
+    await expect(w.widgetAnswer(key, "x".repeat(w.MAX_WIDGET_MESSAGE + 1))).rejects.toThrow(/under/);
+    // restricted documents can never be made public
+    const now = new Date().toISOString();
+    await db.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, source, access, folder, created_at) VALUES (?, ?, ?, 'text/plain', 5, 'secret', 'upload', 'admin', '', ?)").run("wdoc-admin", "ws-a", "Board notes.txt", now);
+    await expect(w.setDocPublic("ws-a", "wdoc-admin", true)).rejects.toThrow(/open to everyone/);
+    await expect(w.setDocPublic("ws-b", "wdoc-admin", true)).rejects.toThrow(/not found/);
+    await w.saveWidget("ws-a", { enabled: false, title: "Help", welcome: "Hi" });
+    await expect(w.widgetAnswer(key, "hello")).rejects.toThrow(/not available/);
+    const newKey = await w.saveWidget("ws-a", { enabled: true, title: "Help", welcome: "Hi", newKey: true });
+    expect(newKey).not.toBe(key);
+    await expect(w.widgetAnswer(key, "hello")).rejects.toThrow(/not available/);
+    await db.prepare("UPDATE website_chat SET window_start = ?, window_count = ? WHERE workspace_id = ?").run(new Date().toISOString(), w.MAX_WIDGET_PER_HOUR, "ws-a");
+    await expect(w.widgetAnswer(newKey, "hello")).rejects.toThrow(/busy/);
+    await db.prepare("DELETE FROM documents WHERE id = ?").run("wdoc-admin");
+  });
+  it("public-only search never returns documents that are not marked public", async () => {
+    const db = (await import("@/lib/server/db")).default;
+    const { retriever } = await import("@/lib/server/retrieval");
+    const w = await import("@/lib/server/widget");
+    const now = new Date().toISOString();
+    for (const [id, name, pub] of [["pub-1", "Public FAQ.txt", 1], ["priv-1", "Private plan.txt", 0]] as const) {
+      await db.prepare("INSERT INTO documents (id, workspace_id, name, mime_type, size, content, source, access, folder, public_web, created_at) VALUES (?, 'ws-a', ?, 'text/plain', 5, 'x', 'upload', 'viewer', '', ?, ?)").run(id, name, pub, now);
+      await db.prepare("INSERT INTO chunks (id, document_id, workspace_id, idx, text) VALUES (?, ?, 'ws-a', 0, ?)").run("c-" + id, id, "Zebrafruit opening hours are nine to five. Zebrafruit refunds take ten days.");
+    }
+    const pubOnly = await retriever.search({ workspaceId: "ws-a", role: "viewer", query: "zebrafruit opening hours", publicOnly: true });
+    expect(pubOnly.length).toBeGreaterThan(0);
+    expect(pubOnly.every(p => p.documentId === "pub-1")).toBe(true);
+    const everything = await retriever.search({ workspaceId: "ws-a", role: "viewer", query: "zebrafruit opening hours" });
+    expect(everything.some(p => p.documentId === "priv-1")).toBe(true);
+    await w.setDocPublic("ws-a", "priv-1", true);
+    await w.setDocPublic("ws-a", "priv-1", false);
+    await db.prepare("DELETE FROM chunks WHERE id IN ('c-pub-1','c-priv-1')").run();
+    await db.prepare("DELETE FROM documents WHERE id IN ('pub-1','priv-1')").run();
+  });
 });

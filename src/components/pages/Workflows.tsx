@@ -38,6 +38,21 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
     try { await sendJson("/api/workflows/schedules", { workflow: selected, input }); ctx.notify("Scheduled to run every day."); await loadSchedules(); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not schedule."); }
   }
+  type Hk = { id: string; workflowName: string; createdByName: string; lastRunAt: string | null; lastStatus: string };
+  const [hooks, setHooks] = useState<Hk[]>([]);
+  const [newHook, setNewHook] = useState("");
+  const isAdmin = ctx.can("manage");
+  const loadHooks = useCallback(async () => {
+    try { setHooks((await api<{ hooks: Hk[] }>("/api/workflows/hooks")).hooks); } catch { /* shown on next load */ }
+  }, []);
+  async function makeHook() {
+    setError("");
+    try { const r = await sendJson<{ path: string }>("/api/workflows/hooks", { workflow: selected }); setNewHook(window.location.origin + r.path); await loadHooks(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not create the link."); }
+  }
+  async function dropHook(id: string) {
+    try { await remove(`/api/workflows/hooks?id=${encodeURIComponent(id)}`); setNewHook(""); await loadHooks(); } catch (e) { setError(e instanceof Error ? e.message : "Could not remove."); }
+  }
   async function unschedule(id: string) {
     try { await remove(`/api/workflows/schedules?id=${encodeURIComponent(id)}`); await loadSchedules(); } catch (e) { setError(e instanceof Error ? e.message : "Could not remove."); }
   }
@@ -49,7 +64,7 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
       setCurrent(c => c ? (data.runs.find(r => r.id === c.id) || c) : c);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load workflows."); }
   }, []);
-  useEffect(() => { if (active) { load(); loadSchedules(); } }, [active, load, loadSchedules]);
+  useEffect(() => { if (active) { load(); loadSchedules(); loadHooks(); } }, [active, load, loadSchedules, loadHooks]);
   // While something waits for an approval, keep checking so the page updates after an admin decides.
   const waiting = runs.some(r => r.status === "waiting_approval");
   useEffect(() => {
@@ -141,6 +156,25 @@ export default function Workflows({ ctx, active }: { ctx: AppContext; active: bo
           )}
         </div>
       </div>
+
+      {isAdmin && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Start from another tool (webhook) <span className="count-badge">{hooks.length}</span></h3><p>Make a private link for the selected workflow. When another tool sends text to it, the workflow runs. Steps that need approval still wait for an admin.</p></div></div>
+          <button className="secondary-btn" onClick={makeHook} disabled={!selected || hooks.length >= 5}><Plus size={14} /> Make a link for the selected workflow</button>
+          {newHook && (
+            <div className="hook-reveal" role="status"><strong>Copy this now. It is shown only once.</strong>
+              <code>{newHook}</code><CopyButton text={newHook} />
+              <small>Send a POST request with JSON like {`{"input": "your text"}`}. Treat the link like a password.</small></div>)}
+          {hooks.length > 0 && (
+            <div className="table-wrap"><table>
+              <thead><tr><th>Workflow</th><th>Last call</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{hooks.map(h => (
+                <tr key={h.id}><td><strong>{h.workflowName}</strong><small>made by {h.createdByName}</small></td>
+                  <td>{h.lastRunAt ? <>{prettyDateTime(h.lastRunAt)}<small>{h.lastStatus}</small></> : "Not used yet"}</td>
+                  <td><button className="icon-btn" aria-label={`Remove link for ${h.workflowName}`} onClick={() => dropHook(h.id)}><Trash2 size={15} /></button></td></tr>
+              ))}</tbody></table></div>)}
+        </div>
+      )}
 
       {schedules.length > 0 && (
         <div className="panel">
