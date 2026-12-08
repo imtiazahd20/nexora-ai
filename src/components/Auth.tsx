@@ -11,7 +11,7 @@ function Showcase() {
     <aside className="auth-showcase" aria-label="About NEXORA AI">
       <p className="showcase-note">no more digging through folders</p>
       <h2>Ask your company <em>anything.</em></h2>
-      <p className="showcase-desc">NEXORA AI gives your team one place to get answers from your own documents. Upload policies and notes, then chat, run task agents, automate workflows, handle service desk requests and add a chat widget to your website, with roles, approvals and an audit log keeping you in control.</p>
+      <p className="showcase-desc">NEXORA AI gives your team one place to get answers, starting from your own documents. Upload policies and notes, then chat, run task agents, automate workflows, handle service desk requests and add a chat widget to your website, with roles, approvals and an audit log keeping you in control.</p>
       <div className="demo-chat" aria-hidden="true">
         <span className="demo-tag">example</span>
         <div className="demo-q">What&apos;s our hotel limit for business trips?</div>
@@ -27,7 +27,7 @@ function Showcase() {
         <span className="chip c3"><LifeBuoy size={15} /> Service desk</span>
         <span className="chip c4"><Globe size={15} /> Website chat</span>
       </div>
-      <p className="showcase-foot"><ShieldCheck size={15} /> Answers come only from your own documents, with sources.</p>
+      <p className="showcase-foot"><ShieldCheck size={15} /> Your documents come first, with sources. If they don&apos;t cover it, NEXORA says so and uses general AI knowledge.</p>
     </aside>
   );
 }
