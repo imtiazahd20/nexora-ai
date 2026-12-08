@@ -958,3 +958,5 @@ select.form-input { appearance: auto; }
 
 /* Team list: orange = signed out (green "active" = signed in) */
 .status-away { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 99px; border: 1.5px solid var(--ink); background: #ff9f43; color: var(--on-color); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+.auth-switch { margin: 14px 0 0; font-size: 14px; text-align: center; }

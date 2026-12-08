@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/server/db";
 import { config } from "@/lib/server/config";
 import { getContext, isSuperAdmin } from "@/lib/server/workspace";
+import { signupOpen } from "@/lib/server/signup";
 import { ROLE_RANK } from "@/lib/permissions";
 
 export const runtime = "nodejs";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const userCount = ((await db.prepare("SELECT COUNT(*) as c FROM users").get()) as { c: number }).c;
   const ctx = await getContext();
-  if (!ctx) return NextResponse.json({ needsSetup: userCount === 0, setupCodeRequired: userCount === 0 && (!!process.env.NEXORA_SETUP_CODE || config.hosted), user: null });
+  if (!ctx) return NextResponse.json({ needsSetup: userCount === 0, setupCodeRequired: userCount === 0 && (!!process.env.NEXORA_SETUP_CODE || config.hosted), signupOpen: userCount > 0 && signupOpen(), user: null });
   const workspaces = (await db.prepare(
     `SELECT w.id, w.name, m.role FROM memberships m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.created_at`
   ).all(ctx.userId)) as { id: string; name: string; role: string }[];

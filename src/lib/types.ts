@@ -49,7 +49,7 @@ export type ApprovalItem = {
 export type Member = { id: string; name: string; email: string; role: "viewer" | "editor" | "admin"; active: boolean; signedIn?: boolean; createdAt: string };
 export type AuditEvent = { id: string; userName: string | null; action: string; target: string; detail: string; createdAt: string };
 export type SessionInfo = {
-  needsSetup: boolean; isSuperAdmin?: boolean; user: { id: string; name: string; email: string } | null; role?: "viewer" | "editor" | "admin";
+  needsSetup: boolean; signupOpen?: boolean; isSuperAdmin?: boolean; user: { id: string; name: string; email: string } | null; role?: "viewer" | "editor" | "admin";
   workspace?: { id: string; name: string }; workspaces?: { id: string; name: string; role: string }[];
 };
 

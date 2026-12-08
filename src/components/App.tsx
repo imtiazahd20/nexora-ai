@@ -73,7 +73,7 @@ export default function App() {
   useEffect(() => { load(); }, [load]);
   if (error) return <main className="app-shell light auth-shell"><div className="auth-card"><h1>Can&apos;t reach NEXORA</h1><p>{error}</p><button className="primary-btn auth-submit" onClick={load}>Try again</button></div><Watermark /></main>;
   if (!session) return <main className="app-shell light auth-shell"><p className="muted-note">Loading…</p><Watermark /></main>;
-  if (!session.user) return <Auth needsSetup={session.needsSetup} setupCodeRequired={!!(session as { setupCodeRequired?: boolean }).setupCodeRequired} onDone={load} />;
+  if (!session.user) return <Auth needsSetup={session.needsSetup} setupCodeRequired={!!(session as { setupCodeRequired?: boolean }).setupCodeRequired} signupOpen={!!session.signupOpen} onDone={load} />;
   return <Shell key={session.workspace?.id} session={session} reloadSession={load} />;
 }
 

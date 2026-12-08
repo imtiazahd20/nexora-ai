@@ -737,3 +737,24 @@ describe("batch 5: agent tests, process mining, personal memory", () => {
     await db.prepare("DELETE FROM documents WHERE id IN ('pub-1','priv-1')").run();
   });
 });
+
+describe("self sign-up", () => {
+  it("creates a Viewer in the main workspace, and refuses a duplicate email", async () => {
+    const { createViewerAccount, signupOpen } = await import("@/lib/server/signup");
+    const db = (await import("@/lib/server/db")).default;
+    const r = await createViewerAccount("New Person", "new.person@x.test", "longenough1");
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      const m = (await db.prepare("SELECT role FROM memberships WHERE user_id = ?").get(r.userId)) as { role: string };
+      expect(m.role).toBe("viewer");
+      const u = (await db.prepare("SELECT password_hash as hash FROM users WHERE id = ?").get(r.userId)) as { hash: string };
+      expect(u.hash.startsWith("scrypt$")).toBe(true);
+    }
+    const again = await createViewerAccount("Someone", "new.person@x.test", "longenough1");
+    expect(again.ok).toBe(false);
+    process.env.NEXORA_SIGNUP = "off";
+    expect(signupOpen()).toBe(false);
+    delete process.env.NEXORA_SIGNUP;
+    expect(signupOpen()).toBe(true);
+  });
+});
