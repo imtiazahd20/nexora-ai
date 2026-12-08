@@ -25,12 +25,25 @@ export type RequestContext = {
 export const SESSION_COOKIE = "nexora_session";
 const SESSION_DAYS = 14;
 
+/** Only this account stays signed in for the full period; everybody else must sign in again every day. */
+export const ALWAYS_SIGNED_IN_EMAIL = "imtiaz.ahd20@gmail.com";
+/** Day boundaries use Dhaka time (UTC+6, no daylight saving). */
+const DAY_MS = 86_400_000;
+const DHAKA_OFFSET_MS = 6 * 3_600_000;
+export const isDailyLogout = (email: string) => email.trim().toLowerCase() !== ALWAYS_SIGNED_IN_EMAIL;
+/** The most recent 12:00 AM in Dhaka at or before `t`. */
+export const dhakaDayStart = (t: number) => Math.floor((t + DHAKA_OFFSET_MS) / DAY_MS) * DAY_MS - DHAKA_OFFSET_MS;
+
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
 export async function createSession(userId: string, workspaceId: string) {
   const token = crypto.randomBytes(32).toString("base64url");
   const now = new Date();
-  const expires = new Date(now.getTime() + SESSION_DAYS * 86_400_000);
+  const owner = (await db.prepare("SELECT email FROM users WHERE id = ?").get(userId)) as { email: string } | undefined;
+  // Everyone except the owner account is signed out at the next 12:00 AM (Dhaka time).
+  const expires = owner && isDailyLogout(owner.email)
+    ? new Date(dhakaDayStart(now.getTime()) + DAY_MS)
+    : new Date(now.getTime() + SESSION_DAYS * 86_400_000);
   (await db.prepare("INSERT INTO sessions (token_hash, user_id, workspace_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(sha256(token), userId, workspaceId, expires.toISOString(), now.toISOString()));
   const jar = await cookies();
@@ -50,14 +63,19 @@ export async function getContext(): Promise<RequestContext | null> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = (await db.prepare(
-    `SELECT s.token_hash as tokenHash, s.expires_at as expiresAt, s.workspace_id as workspaceId,
+    `SELECT s.token_hash as tokenHash, s.expires_at as expiresAt, s.created_at as createdAt, s.workspace_id as workspaceId,
             u.id as userId, u.name as userName, u.email, u.active, m.role
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        JOIN memberships m ON m.user_id = u.id AND m.workspace_id = s.workspace_id
       WHERE s.token_hash = ?`
-  ).get(sha256(token))) as (RequestContext & { tokenHash: string; expiresAt: string; active: number }) | undefined;
+  ).get(sha256(token))) as (RequestContext & { tokenHash: string; expiresAt: string; createdAt: string; active: number }) | undefined;
   if (!row || !row.active || new Date(row.expiresAt) < new Date()) return null;
+  // Daily sign-out: a session started before today's 12:00 AM (Dhaka) is no longer valid, even an older long-lived one.
+  if (isDailyLogout(row.email) && new Date(row.createdAt).getTime() < dhakaDayStart(Date.now())) {
+    await db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(row.tokenHash);
+    return null;
+  }
   return { userId: row.userId, userName: row.userName, email: row.email, workspaceId: row.workspaceId, role: row.role };
 }
 
