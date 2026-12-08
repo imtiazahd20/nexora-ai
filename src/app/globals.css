@@ -1009,3 +1009,5 @@ select.form-input { appearance: auto; }
   .auth-showcase h2 { font-size: 30px; max-width: none; }
   .showcase-note { font-size: 22px; }
 }
+.showcase-desc { margin: -6px 0 0; font-size: 15.5px; line-height: 1.55; color: #ece9ff; max-width: 34em; }
+@media (max-width: 900px) { .showcase-desc { font-size: 14.5px; margin-top: 0; } }

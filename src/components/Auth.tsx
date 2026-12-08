@@ -8,10 +8,11 @@ import { InlineError, Squiggle, Sticker, Watermark } from "@/components/ui";
 /** The playful left side of the sign-in page: one small demo of what NEXORA does. Decorative only. */
 function Showcase() {
   return (
-    <aside className="auth-showcase" aria-hidden="true">
+    <aside className="auth-showcase" aria-label="About NEXORA AI">
       <p className="showcase-note">no more digging through folders</p>
       <h2>Ask your company <em>anything.</em></h2>
-      <div className="demo-chat">
+      <p className="showcase-desc">NEXORA AI gives your team one place to get answers from your own documents. Upload policies and notes, then chat, run task agents, automate workflows, handle service desk requests and add a chat widget to your website, with roles, approvals and an audit log keeping you in control.</p>
+      <div className="demo-chat" aria-hidden="true">
         <span className="demo-tag">example</span>
         <div className="demo-q">What&apos;s our hotel limit for business trips?</div>
         <div className="demo-a">
