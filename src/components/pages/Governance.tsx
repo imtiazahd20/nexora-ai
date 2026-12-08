@@ -8,7 +8,6 @@ import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
 import type { AuditEvent, Member } from "@/lib/types";
 import { CopyButton, Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
 import type { AppContext } from "@/components/App";
-import { isSuperAdmin } from "@/lib/permissions";
 import WidgetSettings from "@/components/pages/WidgetSettings";
 
 type Control = { icon: ReactNode; title: string; status: "Implemented" | "Prototype" | "Planned"; text: string };
@@ -59,7 +58,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
             <div className="panel-head"><div><h3>Back up your workspace</h3><p>Download one file with your documents, agents, automations, schedules, company memory, tickets and settings. Keep it somewhere safe: it contains your company text. People&apos;s accounts, passwords and connected-tool tokens are never included.</p></div></div>
             <a className="primary-btn" href="/api/export" download>Download backup (JSON)</a>
           </div>)}
-        {isSuperAdmin(ctx.session.user?.email) && <SignOutAll ctx={ctx} />}
+        {ctx.session.isSuperAdmin && <SignOutAll ctx={ctx} />}
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}

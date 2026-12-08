@@ -1,12 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+process.env.SUPER_ADMIN_EMAIL = "owner@example.test";
 vi.mock("next/headers", () => ({ cookies: async () => ({}) }));
 
 describe("daily sign-out", () => {
   it("only the owner account is exempt (case-insensitive)", async () => {
     const { isDailyLogout } = await import("@/lib/server/workspace");
-    expect(isDailyLogout("imtiaz.ahd20@gmail.com")).toBe(false);
-    expect(isDailyLogout(" Imtiaz.Ahd20@Gmail.com ")).toBe(false);
+    expect(isDailyLogout("owner@example.test")).toBe(false);
+    expect(isDailyLogout(" Owner@Example.test ")).toBe(false);
     expect(isDailyLogout("someone@x.test")).toBe(true);
   });
   it("day starts at 12:00 AM Dhaka time (18:00 UTC)", async () => {
@@ -18,10 +19,19 @@ describe("daily sign-out", () => {
 });
 
 describe("super admin", () => {
-  it("is imtiaz.ahd20@gmail.com only", async () => {
-    const { isSuperAdmin } = await import("@/lib/permissions");
-    expect(isSuperAdmin("IMTIAZ.ahd20@gmail.com")).toBe(true);
+  it("is owner@example.test only", async () => {
+    const { isSuperAdmin } = await import("@/lib/server/workspace");
+    expect(isSuperAdmin("OWNER@example.test")).toBe(true);
     expect(isSuperAdmin("ada@x.test")).toBe(false);
     expect(isSuperAdmin(null)).toBe(false);
+  });
+});
+
+describe("no setting", () => {
+  it("exempts nobody when SUPER_ADMIN_EMAIL is empty", async () => {
+    const { isSuperAdmin } = await import("@/lib/server/workspace");
+    const keep = process.env.SUPER_ADMIN_EMAIL; process.env.SUPER_ADMIN_EMAIL = "";
+    expect(isSuperAdmin("owner@example.test")).toBe(false);
+    process.env.SUPER_ADMIN_EMAIL = keep;
   });
 });

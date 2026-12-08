@@ -113,7 +113,7 @@ export type StickerTone = "blue" | "yellow" | "peach" | "lime" | "red";
 export function Watermark() {
   return (
     <div className="watermark">
-      <strong>Nexora AI - Your Company Brain</strong> by imtiaz.ahd20@gmail.com
+      <strong>Nexora AI - Your Company Brain</strong> by Imtiaz Ahmed
     </div>
   );
 }

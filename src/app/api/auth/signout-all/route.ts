@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { audit, guarded, signOutEveryoneElse } from "@/lib/server/workspace";
-import { isSuperAdmin } from "@/lib/permissions";
+import { audit, guarded, isSuperAdmin, signOutEveryoneElse } from "@/lib/server/workspace";
 import { jsonError } from "@/lib/server/http";
 
 export const runtime = "nodejs";

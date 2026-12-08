@@ -35,6 +35,3 @@ export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as string[]).includes(value);
 }
 
-/** The creator and super admin of NEXORA AI. Stays signed in; only this account may sign everyone else out. */
-export const SUPER_ADMIN_EMAIL = "imtiaz.ahd20@gmail.com";
-export const isSuperAdmin = (email: string | null | undefined) => (email || "").trim().toLowerCase() === SUPER_ADMIN_EMAIL;

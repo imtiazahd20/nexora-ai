@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/server/db";
 import { config } from "@/lib/server/config";
 import { HttpError, jsonError } from "@/lib/server/http";
-import { can, isSuperAdmin, SUPER_ADMIN_EMAIL, type Permission, type Role } from "@/lib/permissions";
+import { can, type Permission, type Role } from "@/lib/permissions";
 
 /**
  * Request context: who is calling, which workspace (tenant) they are in and what role they have.
@@ -26,7 +26,9 @@ export const SESSION_COOKIE = "nexora_session";
 const SESSION_DAYS = 14;
 
 /** Only the super admin stays signed in for the full period; everybody else must sign in again every day. */
-export const ALWAYS_SIGNED_IN_EMAIL = SUPER_ADMIN_EMAIL;
+export const superAdminEmail = () => (process.env.SUPER_ADMIN_EMAIL || "").trim().toLowerCase();
+/** The super admin's email comes from the SUPER_ADMIN_EMAIL setting, never from the code. With no setting, nobody is exempt. */
+export const isSuperAdmin = (email: string | null | undefined) => { const owner = superAdminEmail(); return Boolean(owner) && (email || "").trim().toLowerCase() === owner; };
 /** Day boundaries use Dhaka time (UTC+6, no daylight saving). */
 const DAY_MS = 86_400_000;
 const DHAKA_OFFSET_MS = 6 * 3_600_000;
@@ -52,7 +54,7 @@ export async function createSession(userId: string, workspaceId: string) {
 
 /** Signs out everybody except the super admin (removes their session records only; accounts and data are untouched). Returns how many sessions ended. */
 export async function signOutEveryoneElse(): Promise<number> {
-  const keep = (await db.prepare("SELECT id FROM users WHERE lower(email) = ?").all(SUPER_ADMIN_EMAIL)) as { id: string }[];
+  const keep = (await db.prepare("SELECT id FROM users WHERE lower(email) = ?").all(superAdminEmail())) as { id: string }[];
   const rows = (await db.prepare("SELECT token_hash as tokenHash, user_id as userId FROM sessions").all()) as { tokenHash: string; userId: string }[];
   const keepIds = new Set(keep.map(k => k.id));
   const doomed = rows.filter(r => !keepIds.has(r.userId));

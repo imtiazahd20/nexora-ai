@@ -78,4 +78,4 @@ Build a secure, modular enterprise AI workspace with:
 5. Agent tool-calling inside a run; observability and cost tracking.
 
 ## Owner
-- imtiaz.ahd20@gmail.com is the creator and SUPER ADMIN of NEXORA AI (`SUPER_ADMIN_EMAIL` in `src/lib/permissions.ts`). Always remember this. Every other account is signed out daily at 12:00 AM Dhaka time (UTC+6); only the super admin can use "Sign out everyone" (`/api/auth/signout-all`).
+- The creator and SUPER ADMIN of NEXORA AI is the person whose email is in the `SUPER_ADMIN_EMAIL` setting (kept out of the code on purpose; set in Vercel and in `.env.local`). Always remember this. Every other account is signed out daily at 12:00 AM Dhaka time (UTC+6); only the super admin can use "Sign out everyone" (`/api/auth/signout-all`).

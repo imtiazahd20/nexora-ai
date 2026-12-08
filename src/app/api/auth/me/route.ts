@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/server/db";
 import { config } from "@/lib/server/config";
-import { getContext } from "@/lib/server/workspace";
+import { getContext, isSuperAdmin } from "@/lib/server/workspace";
 import { ROLE_RANK } from "@/lib/permissions";
 
 export const runtime = "nodejs";
@@ -19,7 +19,7 @@ export async function GET() {
   return NextResponse.json({
     needsSetup: false,
     user: { id: ctx.userId, name: ctx.userName, email: ctx.email },
-    role: ctx.role, roleRank: ROLE_RANK[ctx.role],
+    isSuperAdmin: isSuperAdmin(ctx.email), role: ctx.role, roleRank: ROLE_RANK[ctx.role],
     workspace: { id: ctx.workspaceId, name: current?.name || "Workspace" },
     workspaces
   });
