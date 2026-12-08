@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db from "@/lib/server/db";
 import { hashPassword } from "@/lib/server/password";
-import { audit, guarded } from "@/lib/server/workspace";
+import { audit, guarded, dhakaDayStart, isDailyLogout } from "@/lib/server/workspace";
 import { jsonError, readJson } from "@/lib/server/http";
 import { credentialFields } from "@/lib/server/credentials";
 import { ROLES } from "@/lib/permissions";
@@ -24,8 +24,16 @@ export const GET = guarded("read", async (_request, { workspaceId }) => {
   const members = (await db.prepare(
     `SELECT u.id, u.name, u.email, u.active, m.role, u.created_at as createdAt
        FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY u.created_at`
-  ).all(workspaceId)) as { active: number }[];
-  return NextResponse.json(members.map(m => ({ ...m, active: Boolean(m.active) })));
+  ).all(workspaceId)) as { id: string; email: string; active: number }[];
+  // "Signed in" = has a live session; everyone except the super admin loses theirs at 12:00 AM Dhaka time.
+  const sessions = (await db.prepare("SELECT user_id as userId, expires_at as expiresAt, created_at as createdAt FROM sessions").all()) as { userId: string; expiresAt: string; createdAt: string }[];
+  const now = Date.now(), dayStart = dhakaDayStart(now);
+  const signedIn = new Set(sessions
+    .filter(x => new Date(x.expiresAt).getTime() > now)
+    .map(x => ({ ...x, email: members.find(m => m.id === x.userId)?.email }))
+    .filter(x => x.email && (!isDailyLogout(x.email) || new Date(x.createdAt).getTime() >= dayStart))
+    .map(x => x.userId));
+  return NextResponse.json(members.map(m => ({ ...m, active: Boolean(m.active), signedIn: signedIn.has(m.id) })));
 });
 
 /**

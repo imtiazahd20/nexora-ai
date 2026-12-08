@@ -96,7 +96,7 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
   const [invite, setInvite] = useState<{ link?: string; note: string } | null>(null);
 
   const load = useCallback(async () => { try { setMembers(await api<Member[]>("/api/team")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the team."); } }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]); // keeps the green / orange sign-in status fresh
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
@@ -134,7 +134,7 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
             <tr key={m.id}>
               <td><strong>{m.name}</strong>{m.id === ctx.session.user?.id && <span className="you-tag">you</span>}<div className="cell-sub">{m.email}</div></td>
               <td>{isAdmin ? <select className="form-input role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={e => patch(m.id, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : ROLE_LABEL[m.role]}</td>
-              <td>{m.active ? <span className="status-implemented">active</span> : <span className="status-planned">paused</span>}</td>
+              <td>{!m.active ? <span className="status-planned">paused</span> : m.signedIn ? <span className="status-implemented">active</span> : <span className="status-away">signed out</span>}</td>
               <td className="row-actions">{isAdmin && m.id !== ctx.session.user?.id && (<>
                 <button className="text-btn" onClick={() => { if (confirm(`Reset the password for ${m.name}? They are signed out and need the new link.`)) patch(m.id, { resetPassword: true }); }}>Reset password</button>
                 <button className="text-btn" onClick={() => patch(m.id, { active: !m.active })}>{m.active ? "Pause" : "Resume"}</button>
