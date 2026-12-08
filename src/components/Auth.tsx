@@ -1,9 +1,35 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BrainCircuit, Loader2, LogIn, ShieldCheck, Sparkles } from "lucide-react";
+import { Bot, BrainCircuit, FileText, Globe, LifeBuoy, Loader2, LogIn, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 import { sendJson } from "@/lib/client/api";
 import { InlineError, Squiggle, Sticker, Watermark } from "@/components/ui";
+
+/** The playful left side of the sign-in page: one small demo of what NEXORA does. Decorative only. */
+function Showcase() {
+  return (
+    <aside className="auth-showcase" aria-hidden="true">
+      <p className="showcase-note">no more digging through folders</p>
+      <h2>Ask your company <em>anything.</em></h2>
+      <div className="demo-chat">
+        <span className="demo-tag">example</span>
+        <div className="demo-q">What&apos;s our hotel limit for business trips?</div>
+        <div className="demo-a">
+          <span className="demo-line l1">180 USD per night.</span>
+          <span className="demo-line l2">Above that, a manager approves.</span>
+          <span className="demo-source"><FileText size={13} /> Travel policy.pdf</span>
+        </div>
+      </div>
+      <div className="showcase-chips">
+        <span className="chip c1"><Bot size={15} /> Agents</span>
+        <span className="chip c2"><Workflow size={15} /> Workflows</span>
+        <span className="chip c3"><LifeBuoy size={15} /> Service desk</span>
+        <span className="chip c4"><Globe size={15} /> Website chat</span>
+      </div>
+      <p className="showcase-foot"><ShieldCheck size={15} /> Answers come only from your own documents, with sources.</p>
+    </aside>
+  );
+}
 
 /** Sign-in for returning people, or first-time setup that creates the first admin. */
 export default function Auth({ needsSetup, setupCodeRequired = false, signupOpen = false, onDone }: { needsSetup: boolean; setupCodeRequired?: boolean; signupOpen?: boolean; onDone: () => void }) {
@@ -37,6 +63,8 @@ export default function Auth({ needsSetup, setupCodeRequired = false, signupOpen
 
   return (
     <main className="app-shell light auth-shell">
+      <div className="auth-split">
+      <Showcase />
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand"><div className="brand-mark"><BrainCircuit size={21} /></div>
           <div className="brand-name">NEXORA<span>AI</span><small>your company brain</small></div></div>
@@ -72,6 +100,7 @@ export default function Auth({ needsSetup, setupCodeRequired = false, signupOpen
         <div className="modal-hint"><ShieldCheck size={14} /> Passwords are stored as salted hashes on this computer. Single sign-on (SSO) with your company identity provider is planned.</div>
         <Squiggle className="auth-doodle" />
       </section>
+      </div>
       <Watermark />
     </main>
   );
