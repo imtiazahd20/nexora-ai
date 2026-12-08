@@ -52,6 +52,17 @@ export async function createSession(userId: string, workspaceId: string) {
   jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: config.hosted /* HTTPS-only when online; plain http is fine on your own computer */, path: "/", expires });
 }
 
+/**
+ * Protects the super admin account: nobody else may change, pause, remove or reset it, and even the super admin
+ * cannot demote or pause it. Returns the refusal message, or null when the change is allowed.
+ */
+export function superAdminChangeBlocked(callerEmail: string, targetEmail: string, change: { role?: string; active?: boolean; remove?: boolean }): { error: string; status: number } | null {
+  if (!isSuperAdmin(targetEmail)) return null;
+  if (!isSuperAdmin(callerEmail)) return { error: "Only the super admin can change the super admin account.", status: 403 };
+  if ((change.role && change.role !== "admin") || change.active === false || change.remove) return { error: "The super admin account cannot be demoted, paused or removed.", status: 409 };
+  return null;
+}
+
 /** Signs out everybody except the super admin (removes their session records only; accounts and data are untouched). Returns how many sessions ended. */
 export async function signOutEveryoneElse(): Promise<number> {
   const keep = (await db.prepare("SELECT id FROM users WHERE lower(email) = ?").all(superAdminEmail())) as { id: string }[];

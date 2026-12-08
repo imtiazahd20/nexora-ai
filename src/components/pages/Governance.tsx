@@ -132,9 +132,9 @@ function TeamTab({ ctx, isAdmin }: { ctx: AppContext; isAdmin: boolean }) {
           <tbody>{members.map(m => (
             <tr key={m.id}>
               <td><strong>{m.name}</strong>{m.id === ctx.session.user?.id && <span className="you-tag">you</span>}<div className="cell-sub">{m.email}</div></td>
-              <td>{isAdmin ? <select className="form-input role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={e => patch(m.id, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : ROLE_LABEL[m.role]}</td>
+              <td>{m.superAdmin ? <span className="super-tag">Super Admin</span> : isAdmin ? <select className="form-input role-select" aria-label={`Role for ${m.name}`} value={m.role} onChange={e => patch(m.id, { role: e.target.value })}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : ROLE_LABEL[m.role]}</td>
               <td>{!m.active ? <span className="status-planned">paused</span> : m.signedIn ? <span className="status-implemented">active</span> : <span className="status-away">signed out</span>}</td>
-              <td className="row-actions">{isAdmin && m.id !== ctx.session.user?.id && (<>
+              <td className="row-actions">{isAdmin && !m.superAdmin && m.id !== ctx.session.user?.id && (<>
                 <button className="text-btn" onClick={() => { if (confirm(`Reset the password for ${m.name}? They are signed out and need the new link.`)) patch(m.id, { resetPassword: true }); }}>Reset password</button>
                 <button className="text-btn" onClick={() => patch(m.id, { active: !m.active })}>{m.active ? "Pause" : "Resume"}</button>
                 <button className="icon-btn danger-hover" onClick={() => del(m)} aria-label={`Remove ${m.name}`}><Trash2 size={16} /></button></>)}</td>

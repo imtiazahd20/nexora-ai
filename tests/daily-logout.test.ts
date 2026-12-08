@@ -35,3 +35,15 @@ describe("no setting", () => {
     process.env.SUPER_ADMIN_EMAIL = keep;
   });
 });
+
+describe("super admin protection", () => {
+  it("only the super admin may touch the super admin, and never demote it", async () => {
+    const { superAdminChangeBlocked: b } = await import("@/lib/server/workspace");
+    expect(b("ada@x.test", "owner@example.test", { role: "viewer" })?.status).toBe(403);
+    expect(b("ada@x.test", "owner@example.test", { active: false })?.status).toBe(403);
+    expect(b("owner@example.test", "owner@example.test", { role: "viewer" })?.status).toBe(409);
+    expect(b("owner@example.test", "owner@example.test", { remove: true })?.status).toBe(409);
+    expect(b("owner@example.test", "owner@example.test", { role: "admin" })).toBeNull();
+    expect(b("ada@x.test", "bob@x.test", { role: "viewer" })).toBeNull();
+  });
+});

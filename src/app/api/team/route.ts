@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import db from "@/lib/server/db";
 import { hashPassword } from "@/lib/server/password";
-import { audit, guarded, dhakaDayStart, isDailyLogout } from "@/lib/server/workspace";
+import { audit, guarded, dhakaDayStart, isDailyLogout, isSuperAdmin, superAdminChangeBlocked } from "@/lib/server/workspace";
 import { jsonError, readJson } from "@/lib/server/http";
 import { credentialFields } from "@/lib/server/credentials";
 import { ROLES } from "@/lib/permissions";
@@ -33,7 +33,7 @@ export const GET = guarded("read", async (_request, { workspaceId }) => {
     .map(x => ({ ...x, email: members.find(m => m.id === x.userId)?.email }))
     .filter(x => x.email && (!isDailyLogout(x.email) || new Date(x.createdAt).getTime() >= dayStart))
     .map(x => x.userId));
-  return NextResponse.json(members.map(m => ({ ...m, active: Boolean(m.active), signedIn: signedIn.has(m.id) })));
+  return NextResponse.json(members.map(m => ({ ...m, active: Boolean(m.active), signedIn: signedIn.has(m.id), superAdmin: isSuperAdmin(m.email) })));
 });
 
 /**
@@ -82,6 +82,8 @@ export const PATCH = guarded("manage", async (request: NextRequest, ctx) => {
   const { userId, role, active, resetPassword } = parsed.data;
   const member = (await db.prepare("SELECT m.role, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? AND m.workspace_id = ?").get(userId, ctx.workspaceId)) as { role: string; email: string } | undefined;
   if (!member) return jsonError("Person not found in this workspace.", 404);
+  const blocked = superAdminChangeBlocked(ctx.email, member.email, { role, active, remove: resetPassword && ctx.userId !== userId });
+  if (blocked) return jsonError(blocked.error, blocked.status);
   if (member.role === "admin" && ((role && role !== "admin") || active === false) && (await adminCount(ctx.workspaceId)) <= 1) {
     return jsonError("A workspace needs at least one active admin.", 409);
   }
@@ -107,6 +109,8 @@ export const DELETE = guarded("manage", async (request: NextRequest, ctx) => {
   const member = (await db.prepare("SELECT m.role, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? AND m.workspace_id = ?").get(userId, ctx.workspaceId)) as { role: string; email: string } | undefined;
   if (!member) return jsonError("Person not found in this workspace.", 404);
   if (userId === ctx.userId) return jsonError("You cannot remove yourself.", 409);
+  const blocked = superAdminChangeBlocked(ctx.email, member.email, { remove: true });
+  if (blocked) return jsonError(blocked.error, blocked.status);
   if (member.role === "admin" && (await adminCount(ctx.workspaceId)) <= 1) return jsonError("A workspace needs at least one active admin.", 409);
   (await db.prepare("DELETE FROM memberships WHERE user_id = ? AND workspace_id = ?").run(userId, ctx.workspaceId));
   (await db.prepare("DELETE FROM sessions WHERE user_id = ? AND workspace_id = ?").run(userId, ctx.workspaceId));
