@@ -8,6 +8,7 @@ import { ROLES, ROLE_HELP, ROLE_LABEL, type Role } from "@/lib/permissions";
 import type { AuditEvent, Member } from "@/lib/types";
 import { CopyButton, Empty, InlineError, PageIntro, StatusBadge } from "@/components/ui";
 import type { AppContext } from "@/components/App";
+import { isSuperAdmin } from "@/lib/permissions";
 import WidgetSettings from "@/components/pages/WidgetSettings";
 
 type Control = { icon: ReactNode; title: string; status: "Implemented" | "Prototype" | "Planned"; text: string };
@@ -58,6 +59,7 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
             <div className="panel-head"><div><h3>Back up your workspace</h3><p>Download one file with your documents, agents, automations, schedules, company memory, tickets and settings. Keep it somewhere safe: it contains your company text. People&apos;s accounts, passwords and connected-tool tokens are never included.</p></div></div>
             <a className="primary-btn" href="/api/export" download>Download backup (JSON)</a>
           </div>)}
+        {isSuperAdmin(ctx.session.user?.email) && <SignOutAll ctx={ctx} />}
       </>)}
       {tab === "team" && <TeamTab ctx={ctx} isAdmin={isAdmin} />}
       {tab === "ai" && <AiSettingsTab ctx={ctx} isAdmin={isAdmin} />}
@@ -65,6 +67,23 @@ export default function Governance({ ctx }: { ctx: AppContext }) {
       {tab === "usage" && (isAdmin ? <Analytics /> : <p className="muted-note">Only admins can see usage and cost.</p>)}
       {tab === "web" && (isAdmin ? <WidgetSettings ctx={ctx} /> : <p className="muted-note">Only admins can manage the website chat.</p>)}
       {tab === "audit" && <AuditTab isAdmin={isAdmin} />}
+    </div>
+  );
+}
+
+function SignOutAll({ ctx }: { ctx: AppContext }) {
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    if (!window.confirm("Sign out everyone except you? They can sign in again straight away. Nothing is deleted.")) return;
+    setBusy(true);
+    try { const r = await sendJson<{ ended: number }>("/api/auth/signout-all", {}); ctx.notify(r.ended ? `Signed out ${r.ended} sign-in${r.ended === 1 ? "" : "s"}.` : "Nobody else was signed in."); }
+    catch (e) { ctx.notify(e instanceof Error ? e.message : "Could not sign everyone out."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="panel backup-panel">
+      <div className="panel-head"><div><h3>Sign everyone out</h3><p>Only you (the super admin) see this. It ends every other person&apos;s sign-in right now. Accounts and data stay as they are, and people can sign in again immediately. Everyone except you is also signed out automatically every day at 12:00 AM Dhaka time.</p></div></div>
+      <button className="primary-btn" disabled={busy} onClick={run}>{busy ? "Signing out…" : "Sign out everyone except me"}</button>
     </div>
   );
 }

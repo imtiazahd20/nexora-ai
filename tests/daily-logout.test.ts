@@ -16,3 +16,12 @@ describe("daily sign-out", () => {
     expect(new Date(dhakaDayStart(Date.parse("2026-12-08T17:59:59Z"))).toISOString()).toBe("2026-12-07T18:00:00.000Z");
   });
 });
+
+describe("super admin", () => {
+  it("is imtiaz.ahd20@gmail.com only", async () => {
+    const { isSuperAdmin } = await import("@/lib/permissions");
+    expect(isSuperAdmin("IMTIAZ.ahd20@gmail.com")).toBe(true);
+    expect(isSuperAdmin("ada@x.test")).toBe(false);
+    expect(isSuperAdmin(null)).toBe(false);
+  });
+});
