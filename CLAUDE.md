@@ -79,3 +79,5 @@ Build a secure, modular enterprise AI workspace with:
 
 ## Owner
 - The creator and SUPER ADMIN of NEXORA AI is the person whose email is in the `SUPER_ADMIN_EMAIL` setting (kept out of the code on purpose; set in Vercel and in `.env.local`). Always remember this. Every other account is signed out daily at 12:00 AM Dhaka time (UTC+6); only the super admin can use "Sign out everyone" (`/api/auth/signout-all`).
+- Sign in with Google: `lib/server/google-auth.ts` + `/api/auth/google` (+ `/callback`). OFF until `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Redirect URI is `<public address>/api/auth/google/callback`. New Google users become Viewers (when sign-up is open).
+- Search everywhere: `lib/server/everywhere.ts` + `/api/search/everywhere` (page `pages/Everywhere.tsx`); groups synced items by kind (`lib/everywhere-kinds.ts`), permission-aware.

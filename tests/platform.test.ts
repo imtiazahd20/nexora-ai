@@ -758,3 +758,45 @@ describe("self sign-up", () => {
     expect(signupOpen()).toBe(true);
   });
 });
+
+describe("sign in with Google (account rules)", () => {
+  it("creates a Viewer for a new verified email, signs in an existing one, and refuses paused accounts", async () => {
+    const { userForGoogle } = await import("@/lib/server/google-auth");
+    const db = (await import("@/lib/server/db")).default;
+    const created = await userForGoogle({ email: "g.new@x.test", name: "Gina" });
+    expect(created.ok && created.created).toBe(true);
+    if (created.ok) {
+      expect(((await db.prepare("SELECT role FROM memberships WHERE user_id = ?").get(created.userId)) as { role: string }).role).toBe("viewer");
+      const again = await userForGoogle({ email: "g.new@x.test", name: "Gina" });
+      expect(again.ok && !again.created && again.userId === created.userId).toBe(true);
+      await db.prepare("UPDATE users SET active = 0 WHERE id = ?").run(created.userId);
+      expect((await userForGoogle({ email: "g.new@x.test", name: "Gina" })).ok).toBe(false);
+    }
+    process.env.NEXORA_SIGNUP = "off";
+    expect((await userForGoogle({ email: "g.closed@x.test", name: "Closed" })).ok).toBe(false);
+    delete process.env.NEXORA_SIGNUP;
+  });
+});
+
+describe("search everywhere", () => {
+  it("finds synced email and CRM items, filters by kind, and hides restricted items from viewers", async () => {
+    const { searchEverywhere } = await import("@/lib/server/everywhere");
+    await m.connectors.connect(admin, "microsoft365");
+    await m.connectors.sync(admin, "microsoft365");
+    await m.connectors.connect(admin, "salesforce");
+    await m.connectors.sync(admin, "salesforce");
+    const all = await searchEverywhere({ workspaceId: "ws-a", role: "admin", query: "onboarding budget approval CEO" });
+    expect(all.some(h => h.kind === "email")).toBe(true);
+    const emailsOnly = await searchEverywhere({ workspaceId: "ws-a", role: "admin", query: "onboarding budget approval CEO", kind: "email" });
+    expect(emailsOnly.length).toBeGreaterThan(0);
+    expect(emailsOnly.every(h => h.kind === "email")).toBe(true);
+    const crm = await searchEverywhere({ workspaceId: "ws-a", role: "editor", query: "Acme renewal discount", kind: "crm" });
+    expect(crm.some(h => /Acme/.test(h.name))).toBe(true);
+    const viewerSees = await searchEverywhere({ workspaceId: "ws-a", role: "viewer", query: "compensation bands bonus targets" });
+    expect(viewerSees.some(h => /Compensation/.test(h.name))).toBe(false);
+    const viewerCrm = await searchEverywhere({ workspaceId: "ws-a", role: "viewer", query: "Acme renewal discount", kind: "crm" });
+    expect(viewerCrm.length).toBe(0);
+    await m.connectors.disconnect(admin, "microsoft365");
+    await m.connectors.disconnect(admin, "salesforce");
+  });
+});

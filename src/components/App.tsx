@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell, Bot, BrainCircuit, Check, ClipboardCheck, Headset, KeyRound, LayoutDashboard, Library, LogOut, Map as MapIcon, Menu, MessageSquare, MessageSquarePlus, Moon,
-  PanelLeftClose, PanelLeftOpen, Plug, Plus, ShieldCheck, Sun, Users, Workflow, Zap
+  PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, ShieldCheck, Sun, Users, Workflow, Zap
 } from "lucide-react";
 import { api, ApiError, prettyDateTime, sendJson } from "@/lib/client/api";
 import { can as canDo, ROLE_LABEL, type Permission } from "@/lib/permissions";
@@ -19,16 +19,18 @@ import Agents, { AgentEditor, type AgentDraft } from "@/components/pages/Agents"
 import Workflows from "@/components/pages/Workflows";
 import Integrations from "@/components/pages/Integrations";
 import Governance from "@/components/pages/Governance";
+import Everywhere from "@/components/pages/Everywhere";
 import Roadmap from "@/components/pages/Roadmap";
 import Feedback from "@/components/pages/Feedback";
 import ServiceDesk from "@/components/pages/ServiceDesk";
 
-export type Page = "overview" | "assistant" | "knowledge" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap" | "feedback" | "tickets";
+export type Page = "overview" | "assistant" | "knowledge" | "everywhere" | "agents" | "teams" | "workflows" | "approvals" | "integrations" | "governance" | "roadmap" | "feedback" | "tickets";
 
 const NAV: { id: Page; label: string; icon: typeof LayoutDashboard; group: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, group: "Workspace" },
   { id: "assistant", label: "AI assistant", icon: MessageSquare, group: "Workspace" },
   { id: "knowledge", label: "Knowledge hub", icon: Library, group: "Workspace" },
+  { id: "everywhere", label: "Search everywhere", icon: Search, group: "Workspace" },
   { id: "agents", label: "Agent studio", icon: Bot, group: "Build" },
   { id: "teams", label: "Agent teams", icon: Users, group: "Build" },
   { id: "workflows", label: "Workflow lab", icon: Workflow, group: "Build" },
@@ -73,7 +75,7 @@ export default function App() {
   useEffect(() => { load(); }, [load]);
   if (error) return <main className="app-shell light auth-shell"><div className="auth-card"><h1>Can&apos;t reach NEXORA</h1><p>{error}</p><button className="primary-btn auth-submit" onClick={load}>Try again</button></div><Watermark /></main>;
   if (!session) return <main className="app-shell light auth-shell"><p className="muted-note">Loading…</p><Watermark /></main>;
-  if (!session.user) return <Auth needsSetup={session.needsSetup} setupCodeRequired={!!(session as { setupCodeRequired?: boolean }).setupCodeRequired} signupOpen={!!session.signupOpen} onDone={load} />;
+  if (!session.user) return <Auth needsSetup={session.needsSetup} setupCodeRequired={!!(session as { setupCodeRequired?: boolean }).setupCodeRequired} signupOpen={!!session.signupOpen} googleEnabled={!!session.googleEnabled} onDone={load} />;
   return <Shell key={session.workspace?.id} session={session} reloadSession={load} />;
 }
 
@@ -309,6 +311,7 @@ function Shell({ session, reloadSession }: { session: SessionInfo; reloadSession
           {page === "overview" && <Overview ctx={ctx} />}
           <div hidden={page !== "assistant"}><Assistant ctx={ctx} active={page === "assistant"} /></div>
           {page === "knowledge" && <Knowledge ctx={ctx} />}
+          {page === "everywhere" && <Everywhere />}
           {page === "agents" && <Agents ctx={ctx} />}
           {page === "teams" && <Teams ctx={ctx} />}
           {page === "approvals" && <Approvals ctx={ctx} />}

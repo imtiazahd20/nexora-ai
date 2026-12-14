@@ -32,7 +32,7 @@ const PHASES: Phase[] = [
     items: [
       D("Slack, Jira, Google Workspace, Microsoft 365, Salesforce, SAP: sandbox drivers with sample data"), D("Sync into knowledge with per-item access levels"),
       N("Live OAuth connections with admin consent and encrypted tokens"), N("Scheduled background sync and webhooks"),
-      N("Search across emails, meeting notes and CRM records in one place", "Glean, Product guide"),
+      D("Search everywhere: one search box across emails, meetings, chat, tickets, CRM records and files, filtered by type (connected tools use sample data)"),
       N("Office productivity: Word, Excel, Outlook and Teams integration", "Microsoft Copilot"),
       N("Confluence and code-repository knowledge for project and engineering teams", "Atlassian Rovo"),
       D("Website chat box: paste one line into your site; it answers only from documents you mark public, with an hourly cap"),
@@ -47,7 +47,7 @@ const PHASES: Phase[] = [
   { n: 5, title: "Commercial SaaS", status: "Partly built", tone: "prototype", text: "Multi-tenancy, enterprise administration, analytics and deployment.",
     items: [
       D("Sign-in, roles (viewer / editor / admin) and separate workspaces"), D("Audit log and team management"), D("Product Feedback: team chat with @tags, categories, statuses and a notification bell"), D("Invitation emails with a one-time set-password link (needs email settings)"),
-      D("Password reset by admin-issued link"), N("Single sign-on (SAML / OIDC) with your identity provider"), D("Admin backup: download documents, agents, automations, schedules, memory, tickets and settings in one file"), D("Install NEXORA as an app on a computer or phone"), N("Encryption at rest, billing, monitoring"),
+      D("Password reset by admin-issued link"), D("Sign in with Google (turns on when the admin adds a Google client ID and secret); new Google users start as Viewer"), N("Single sign-on (SAML / OIDC) with your company identity provider"), D("Admin backup: download documents, agents, automations, schedules, memory, tickets and settings in one file"), D("Install NEXORA as an app on a computer or phone"), N("Encryption at rest, billing, monitoring"),
       D("Usage and cost analytics: tokens per feature, model and person, what the use would cost on a paid plan, workflow completion, agent performance"),
       D("Share agents and workflows: choose who can use them (everyone, editors, admins) and send a copy to another workspace"),
       D("Share a Knowledge hub folder as a copy to another workspace you belong to"),
