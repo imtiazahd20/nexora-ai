@@ -1,5 +1,17 @@
 # NEXORA AI
 
+**Your company's brain: an AI workspace that answers from your own documents, runs AI agent teams and automates workflows with human approval.**
+
+### [▶ Try the live demo](https://nexora-ai-one-rho.vercel.app)
+
+![NEXORA AI overview](docs/screenshots/nexora-overview.jpg)
+
+**Why it matters:** most company AI pilots stall on trust: who can see what, where answers come from, and who approves actions. NEXORA shows how to answer that: answers with citations, per-document access levels, separate workspaces, an audit log, and an approval step before any action in a connected tool.
+
+**How it was built:** by [Imtiaz Ahmed](https://github.com/imtiazahd20), a B2B sales and go-to-market professional, by pair-programming with Claude (AI). I set the product direction and priorities; Claude and I wrote, reviewed and tested the code together, with automated tests for permissions, workspace isolation, connectors, approvals and secret handling.
+
+---
+
 An enterprise AI workspace MVP built with Next.js, TypeScript, SQLite (local) or Postgres/Supabase (online) and the OpenAI API.
 
 > **Not technical?** Open **[START-HERE.md](START-HERE.md)** — it walks you through launching NEXORA with a double-click.
